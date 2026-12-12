@@ -1,0 +1,85 @@
+<#
+  Al-Hameed Nexus - Windows server installer (run on the OFFICE computer, as the person who will run the server).
+  Prerequisites: Node.js 22+ and PostgreSQL 16+ already installed (see docs/windows-installation.md).
+
+  Example:
+    powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -DbPassword "YourStrongDbPassword" -DataDir "D:\AlHamidNexusData"
+#>
+param(
+  [string]$DbHost = "127.0.0.1",
+  [int]$DbPort = 5432,
+  [string]$DbName = "alhamid_nexus",
+  [string]$DbUser = "nexus",          # OWNER role: migrations and restore only
+  [string]$AppDbUser = "nexus_app",   # least-privilege role the running server uses
+  [Parameter(Mandatory = $true)][string]$DbPassword,
+  [string]$PgAdminUser = "postgres",
+  [string]$PgAdminPassword = "",
+  [string]$DataDir = "D:\AlHamidNexusData",
+  [int]$AppPort = 3000
+)
+$ErrorActionPreference = "Stop"
+Set-Location (Split-Path $PSScriptRoot -Parent)
+
+function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
+
+Step "Checking environment"
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js is not installed. Install Node.js LTS from https://nodejs.org first." }
+if ([int]((node -v).TrimStart("v").Split(".")[0]) -lt 22) { throw "Node.js 22 or newer is required (found $(node -v))." }
+$psql = (Get-Command psql -ErrorAction SilentlyContinue).Source
+if (-not $psql) { $psql = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName }
+if (-not $psql) { throw "PostgreSQL (psql.exe) not found. Install PostgreSQL first." }
+
+Step "Creating private data folders under $DataDir"
+foreach ($d in "files", "backups") { New-Item -ItemType Directory -Force (Join-Path $DataDir $d) | Out-Null }
+
+Step "Creating database role and database (skips if they already exist)"
+$env:PGPASSWORD = $PgAdminPassword
+$q = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$DbUser') THEN CREATE ROLE $DbUser LOGIN PASSWORD '$($DbPassword.Replace("'", "''"))'; END IF; END `$`$;"
+$q | & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -f -   # SQL via stdin: no password in process arguments
+$ab = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Fill($ab); $AppDbPassword = [Convert]::ToBase64String($ab).Replace("+","a").Replace("/","b").Replace("=","")
+$qa = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$AppDbUser') THEN CREATE ROLE $AppDbUser LOGIN PASSWORD '$AppDbPassword' NOSUPERUSER NOCREATEDB NOCREATEROLE; ELSE ALTER ROLE $AppDbUser PASSWORD '$AppDbPassword'; END IF; END `$`$;"
+$qa | & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -f -   # SQL via stdin: no password in process arguments
+$exists = & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$DbName'"
+# UTF8 is required so Urdu names/notes can be stored (a Windows default install may otherwise use WIN1252).
+if (-not $exists) { & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser ENCODING 'UTF8' TEMPLATE template0" }
+$enc = (& $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -tAc "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname='$DbName'").Trim()
+if ($enc -ne "UTF8") { throw "Database '$DbName' uses encoding $enc, but UTF8 is required. Drop it and re-run, or create it with ENCODING 'UTF8' TEMPLATE template0." }
+Remove-Item Env:PGPASSWORD
+
+Step "Writing .env with freshly generated secrets (never commit this file)"
+if (Test-Path .env) { Write-Host ".env already exists - keeping it (existing encryption key must not change)." }
+else {
+  $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($b); $enc = [Convert]::ToBase64String($b)
+  $b2 = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Fill($b2); $sess = [Convert]::ToBase64String($b2)
+  $b3 = New-Object byte[] 12; [Security.Cryptography.RandomNumberGenerator]::Fill($b3); $setupKey = (($b3 | ForEach-Object { $_.ToString("x2") }) -join "")
+  $ownerUrl = "postgresql://${DbUser}:$([uri]::EscapeDataString($DbPassword))@${DbHost}:${DbPort}/${DbName}"
+  $url = "postgresql://${AppDbUser}:${AppDbPassword}@${DbHost}:${DbPort}/${DbName}"
+  @"
+DATABASE_URL="$url"
+NEXUS_APP_DB_ROLE="$AppDbUser"
+NEXUS_ENCRYPTION_KEY="$enc"
+NEXUS_SESSION_SECRET="$sess"
+NEXUS_STORAGE_DIR='$DataDir\files'
+NEXUS_BACKUP_DIR='$DataDir\backups'
+NEXUS_HTTPS="false"
+NEXUS_SETUP_TOKEN="$setupKey"
+"@ | Set-Content -Encoding utf8 .env
+  # The OWNER url lives in a SEPARATE file that the web server never loads (a compromised app must not be able to read it).
+  "MIGRATION_DATABASE_URL=`"$ownerUrl`"" | Set-Content -Encoding utf8 .env.migrate
+  icacls .env.migrate /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+  Write-Host "SETUP KEY (needed once, on the first-run screen): $setupKey   (also stored as NEXUS_SETUP_TOKEN in .env)"
+  # Restrict the file to the current user.
+  icacls .env /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+  Write-Host "IMPORTANT: back up .env somewhere safe and OFFLINE. Without NEXUS_ENCRYPTION_KEY, encrypted secrets/backups cannot be recovered."
+}
+
+Step "Installing dependencies, applying migrations, building"
+npm ci
+npx prisma generate
+npm run db:migrate            # runs as the OWNER role (MIGRATION_DATABASE_URL from .env.migrate)
+npm run db:grants                # gives the server's least-privilege role data access only
+npm run build
+
+Step "Done"
+Write-Host "Start the server with:  scripts\start.ps1 -Port $AppPort"
+Write-Host "Then open http://localhost:$AppPort on this computer to create the first Super Administrator."

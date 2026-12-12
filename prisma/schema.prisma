@@ -1,0 +1,811 @@
+// AL-HAMID NEXUS - database schema (PostgreSQL)
+// Money is always Decimal(18,2). Posted ledger rows are never updated or deleted:
+// corrections are made by reversing entries.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  EMPLOYEE
+  CLIENT
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  INVITED
+  PENDING_APPROVAL
+  REJECTED
+}
+
+/// In-app notifications for administrators (e.g. a new employee registration awaits approval).
+model Notification {
+  id        String    @id @default(cuid())
+  audience  Role
+  kind      String
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  /// Set for a notice addressed to ONE login (e.g. a task assigned to an employee); null = shared by the whole audience.
+  userId    String?
+
+  @@index([audience, readAt, createdAt])
+  @@index([userId, readAt, createdAt])
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum EntryStatus {
+  PENDING_APPROVAL
+  POSTED
+  REJECTED
+}
+
+/// Singleton row (id = 1). Guards first-run setup: `initialized` flips once, atomically.
+model Installation {
+  id            Int       @id @default(1)
+  initialized   Boolean   @default(false)
+  initializedAt DateTime?
+  version       String    @default("0.1.0")
+}
+
+model Company {
+  id                 Int       @id @default(1)
+  name               String
+  logoPath           String?
+  address            String?
+  city               String?
+  country            String?
+  phone              String?
+  email              String?
+  website            String?
+  registrationNo     String?
+  currency           String    @default("PKR")
+  financialYear      String    @default("07-01")
+  timeZone           String    @default("Asia/Karachi")
+  /// Policy: a Super Admin may approve THEIR OWN entry only up to this amount. 0 = never (strict maker-checker).
+  selfApprovalLimit  Decimal   @default(0) @db.Decimal(18, 2)
+  /// Closed-period lock: no entry dated on/before this day may be created or posted. Only ever moves forward.
+  booksClosedThrough DateTime?
+  /// Who must pass the email second step at sign-in: OFF | ADMINS | EMPLOYEES | ALL.
+  twoFactorPolicy    String    @default("OFF")
+  updatedAt          DateTime  @updatedAt
+}
+
+model User {
+  id                 String            @id @default(cuid())
+  username           String            @unique
+  email              String            @unique
+  name               String
+  passwordHash       String
+  role               Role
+  status             UserStatus        @default(ACTIVE)
+  avatarPath         String?
+  failedLogins       Int               @default(0)
+  lockedUntil        DateTime?
+  /// Set when an administrator issued a temporary password; every API call is refused until the user chooses their own.
+  mustChangePassword Boolean           @default(false)
+  /// Set once the owner proved control of the address (email code). Email sign-in needs it.
+  emailVerifiedAt    DateTime?
+  /// Per-account opt-in to a second step at sign-in (the company policy can also require it by role).
+  twoFactorEnabled   Boolean           @default(false)
+  challenges         AuthChallenge[]
+  reversalsRequested ReversalRequest[] @relation("ReversalRequester")
+  reversalsDecided   ReversalRequest[] @relation("ReversalDecider")
+  lastLoginAt        DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  sessions    Session[]
+  invitations Invitation[]     @relation("InvitedBy")
+  clientOf    Client?          @relation("ClientUser")
+  grants      UserPermission[]
+  employeeOf  Employee?        @relation("EmployeeUser")
+  siteUpdates SiteUpdate[]
+
+  @@index([role, status])
+}
+
+/// Extra permissions an administrator grants to ONE employee on top of the role defaults (whitelist enforced in src/lib/rbac.ts).
+model UserPermission {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission  String
+  grantedById String
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, permission])
+}
+
+/// Short-lived, single-use proof sent by email (sign-in code, password-reset token, email-change code). Only a hash is stored.
+model AuthChallenge {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// LOGIN_2FA | PASSWORD_RESET | EMAIL_CHANGE
+  purpose    String
+  secretHash String
+  /// New address for EMAIL_CHANGE.
+  newEmail   String?
+  attempts   Int       @default(0)
+  sends      Int       @default(1)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, purpose])
+  @@index([secretHash])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Invitation {
+  id          String    @id @default(cuid())
+  email       String
+  role        Role
+  /// Set when the invitation creates a login for an existing employee record.
+  employeeId  String?
+  employee    Employee? @relation(fields: [employeeId], references: [id])
+  /// Set when the invitation creates a client-portal login for an existing client record.
+  clientId    String?
+  client      Client?   @relation(fields: [clientId], references: [id])
+  tokenHash   String    @unique
+  invitedById String
+  invitedBy   User      @relation("InvitedBy", fields: [invitedById], references: [id])
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
+  @@index([employeeId])
+  @@index([clientId])
+}
+
+/// Append-only. The application database role is granted INSERT/SELECT only (see docs/security.md).
+model AuditEvent {
+  id            BigInt   @id @default(autoincrement())
+  at            DateTime @default(now())
+  userId        String?
+  action        String
+  entity        String?
+  entityId      String?
+  result        String   @default("OK")
+  correlationId String?
+  ip            String?
+  metadata      Json?
+
+  @@index([at])
+  @@index([userId, at])
+  @@index([action])
+}
+
+model Client {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  fullName    String
+  company     String?
+  phone       String?
+  email       String?
+  address     String?
+  city        String?
+  country     String?
+  notes       String?
+  status      String       @default("ACTIVE")
+  userId      String?      @unique
+  user        User?        @relation("ClientUser", fields: [userId], references: [id])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  projects    Project[]
+  noteLog     ClientNote[]
+  quotations  Quotation[]
+  leadOrigin  Lead?        @relation("LeadClient")
+  documents   Document[]
+  invitations Invitation[]
+
+  @@index([fullName])
+}
+
+model Project {
+  id             String              @id @default(cuid())
+  code           String              @unique
+  name           String
+  clientId       String?
+  client         Client?             @relation(fields: [clientId], references: [id])
+  siteLocation   String?
+  contractValue  Decimal             @default(0) @db.Decimal(18, 2)
+  budget         Decimal             @default(0) @db.Decimal(18, 2)
+  startDate      DateTime?
+  expectedEnd    DateTime?
+  managerName    String?
+  status         ProjectStatus       @default(PLANNING)
+  /// Progress is derived from approved milestones, never typed in freely.
+  progressPct    Int                 @default(0)
+  /// Admin-entered opening progress, used only while the project has no milestones.
+  baselinePct    Int                 @default(0)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  entries        JournalEntry[]
+  milestones     Milestone[]
+  history        ProgressHistory[]
+  tasks          Task[]
+  worksheets     Worksheet[]
+  documents      Document[]
+  assignments    ProjectAssignment[]
+  quotation      Quotation?          @relation("QuotationProject")
+  stockMovements StockMovement[]     @relation("ProjectStock")
+  siteUpdates    SiteUpdate[]
+
+  @@index([status])
+  @@index([clientId])
+}
+
+/// Who works on a project. Ending an assignment keeps the row (history); one row per project+employee.
+model ProjectAssignment {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  role       String?
+  assignedAt DateTime  @default(now())
+  endedAt    DateTime?
+  assignedBy String
+
+  @@unique([projectId, employeeId])
+  @@index([employeeId])
+}
+
+model Account {
+  id        String        @id @default(cuid())
+  code      String        @unique
+  name      String
+  type      AccountType
+  isCash    Boolean       @default(false)
+  active    Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  lines     JournalLine[]
+}
+
+model JournalEntry {
+  id               String            @id @default(cuid())
+  /// Human readable transaction id, e.g. TX-2026-000001
+  txId             String            @unique
+  /// Client supplied key; the same key can never post twice (duplicate payment guard).
+  idempotencyKey   String            @unique
+  date             DateTime
+  description      String
+  projectId        String?
+  project          Project?          @relation(fields: [projectId], references: [id])
+  category         String?
+  paymentMethod    String?
+  currency         String            @default("PKR")
+  status           EntryStatus       @default(PENDING_APPROVAL)
+  createdById      String
+  approvedById     String?
+  approvedAt       DateTime?
+  /// If this entry reverses another, points at it. A reversed entry can be reversed only once.
+  reversesId       String?           @unique
+  reverses         JournalEntry?     @relation("Reversal", fields: [reversesId], references: [id])
+  reversedBy       JournalEntry?     @relation("Reversal")
+  createdAt        DateTime          @default(now())
+  lines            JournalLine[]
+  documents        Document[]
+  reversalRequests ReversalRequest[]
+
+  @@index([date])
+  @@index([projectId, date])
+  @@index([status, date])
+}
+
+/// Maker-checker for reversing a POSTED entry: requested by one user, approved by a different one.
+model ReversalRequest {
+  id            String         @id @default(cuid())
+  entryId       String
+  entry         JournalEntry   @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  reason        String
+  requestedById String
+  requestedBy   User           @relation("ReversalRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  status        ReversalStatus @default(PENDING)
+  decidedById   String?
+  decidedBy     User?          @relation("ReversalDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedAt     DateTime?
+  decisionNote  String?
+  createdAt     DateTime       @default(now())
+
+  @@index([entryId, status])
+  @@index([status, createdAt])
+}
+
+enum ReversalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model JournalLine {
+  id        String       @id @default(cuid())
+  entryId   String
+  entry     JournalEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  accountId String
+  account   Account      @relation(fields: [accountId], references: [id])
+  debit     Decimal      @default(0) @db.Decimal(18, 2)
+  credit    Decimal      @default(0) @db.Decimal(18, 2)
+
+  @@index([entryId])
+  @@index([accountId])
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  SUSPENDED
+  LEFT
+}
+
+enum MilestoneStatus {
+  PLANNED
+  APPROVED
+}
+
+model Employee {
+  id          String              @id @default(cuid())
+  code        String              @unique
+  name        String
+  position    String?
+  department  String?
+  phone       String?
+  email       String?
+  joiningDate DateTime?
+  status      EmploymentStatus    @default(ACTIVE)
+  /// Login account (created only through an admin invitation; never public registration).
+  userId      String?             @unique
+  user        User?               @relation("EmployeeUser", fields: [userId], references: [id])
+  tasks       Task[]
+  worksheets  Worksheet[]
+  invitations Invitation[]
+  assignments ProjectAssignment[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([name])
+}
+
+enum AiProviderKind {
+  GEMINI
+  OPENAI
+  ANTHROPIC
+  OPENAI_COMPATIBLE
+}
+
+/// API keys are stored ONLY as AES-256-GCM ciphertext (encryptedKey). The key that decrypts them lives outside the database.
+model AiProvider {
+  id             String         @id @default(cuid())
+  kind           AiProviderKind
+  label          String
+  model          String
+  baseUrl        String?
+  encryptedKey   String
+  /// Redacted display value such as "AIza************1234".
+  keyHint        String
+  keyId          String         @default("k1")
+  enabled        Boolean        @default(true)
+  isDefault      Boolean        @default(false)
+  dailyCallLimit Int?
+  lastTestAt     DateTime?
+  lastTestOk     Boolean?
+  lastTestError  String?
+  createdById    String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  usage          AiUsage[]
+}
+
+/// Metadata only. Prompts and answers are never stored here.
+model AiUsage {
+  id          String     @id @default(cuid())
+  providerId  String
+  provider    AiProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  userId      String?
+  purpose     String
+  promptChars Int
+  outputChars Int
+  ok          Boolean
+  latencyMs   Int
+  at          DateTime   @default(now())
+
+  @@index([providerId, at])
+}
+
+enum DocumentCategory {
+  GENERAL
+  CONTRACT
+  DRAWING
+  INVOICE
+  RECEIPT
+  PHOTO
+}
+
+/// Metadata for a privately stored file. The bytes live outside the web root; downloads go through authorised routes.
+/// Deleting is a soft delete (deletedAt): the file and its audit trail are retained.
+model Document {
+  id               String           @id @default(cuid())
+  title            String
+  originalName     String
+  mime             String
+  ext              String
+  size             Int
+  sha256           String
+  storagePath      String           @unique
+  category         DocumentCategory @default(GENERAL)
+  projectId        String?
+  project          Project?         @relation(fields: [projectId], references: [id])
+  clientId         String?
+  client           Client?          @relation(fields: [clientId], references: [id])
+  entryId          String?
+  entry            JournalEntry?    @relation(fields: [entryId], references: [id])
+  uploadedById     String
+  taskId           String?
+  task             Task?            @relation(fields: [taskId], references: [id])
+  /// Documents are private to administrators until one explicitly shares them with the client they belong to.
+  sharedWithClient Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  deletedAt        DateTime?
+
+  @@index([projectId])
+  @@index([clientId])
+  @@index([entryId])
+  @@index([taskId])
+  @@index([category, createdAt])
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  title       String
+  description String?
+  projectId   String?
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  assigneeId  String
+  assignee    Employee     @relation(fields: [assigneeId], references: [id])
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(NORMAL)
+  dueDate     DateTime?
+  createdById String
+  completedAt DateTime?
+  /// Employee-reported progress 0-100 (DB CHECK). DONE forces 100.
+  progressPct Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  events      TaskEvent[]
+  documents   Document[]
+
+  @@index([assigneeId, status])
+  @@index([projectId])
+}
+
+enum TaskEventKind {
+  CREATED
+  STATUS
+  PROGRESS
+  COMMENT
+  ATTACHMENT
+  EDITED
+}
+
+/// Append-only task history: status changes, progress reports, comments, attachments (DB trigger blocks UPDATE/DELETE).
+model TaskEvent {
+  id          String        @id @default(cuid())
+  taskId      String
+  task        Task          @relation(fields: [taskId], references: [id])
+  actorId     String
+  actorName   String
+  kind        TaskEventKind
+  fromStatus  TaskStatus?
+  toStatus    TaskStatus?
+  progressPct Int?
+  body        String?
+  documentId  String?
+  createdAt   DateTime      @default(now())
+
+  @@index([taskId, createdAt])
+}
+
+enum WorksheetStatus {
+  SUBMITTED
+  APPROVED
+  RETURNED
+}
+
+/// One daily report per employee per day. Employees edit it until an admin reviews it.
+model Worksheet {
+  id           String          @id @default(cuid())
+  employeeId   String
+  employee     Employee        @relation(fields: [employeeId], references: [id])
+  date         DateTime        @db.Date
+  projectId    String?
+  project      Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  hours        Decimal         @db.Decimal(4, 2)
+  summary      String
+  status       WorksheetStatus @default(SUBMITTED)
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
+/// One row per onboarding step: PENDING | DONE | SKIPPED. Lets the admin resume later.
+model OnboardingStep {
+  key       String   @id
+  status    String   @default("PENDING")
+  updatedAt DateTime @updatedAt
+}
+
+model Milestone {
+  id           String          @id @default(cuid())
+  projectId    String
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title        String
+  weight       Int             @default(1)
+  status       MilestoneStatus @default(PLANNED)
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime        @default(now())
+
+  @@index([projectId])
+}
+
+/// Append-only history of project progress (trigger-protected).
+model ProgressHistory {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pct       Int
+  reason    String
+  userId    String?
+  at        DateTime @default(now())
+
+  @@index([projectId, at])
+}
+
+model ClientNote {
+  id          String   @id @default(cuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  text        String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([clientId, createdAt])
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  QUOTED
+  WON
+  LOST
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+model Lead {
+  id                String      @id @default(cuid())
+  code              String      @unique
+  name              String
+  company           String?
+  phone             String?
+  email             String?
+  city              String?
+  source            String?
+  interest          String?
+  estimatedValue    Decimal?    @db.Decimal(18, 2)
+  status            LeadStatus  @default(NEW)
+  lostReason        String?
+  nextFollowUp      DateTime?
+  notes             String?
+  /// Set once when the lead is converted; a lead converts to a client exactly once.
+  convertedClientId String?     @unique
+  convertedClient   Client?     @relation("LeadClient", fields: [convertedClientId], references: [id])
+  createdById       String
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  quotations        Quotation[]
+  log               LeadNote[]
+
+  @@index([status, nextFollowUp])
+  @@index([name])
+}
+
+model LeadNote {
+  id          String   @id @default(cuid())
+  leadId      String
+  lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  text        String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+model Quotation {
+  id          String          @id @default(cuid())
+  code        String          @unique
+  title       String
+  clientId    String?
+  client      Client?         @relation(fields: [clientId], references: [id])
+  leadId      String?
+  lead        Lead?           @relation(fields: [leadId], references: [id])
+  status      QuotationStatus @default(DRAFT)
+  validUntil  DateTime?
+  /// Money below is a snapshot computed by the server in integer paisa when the draft is saved.
+  subtotal    Decimal         @db.Decimal(18, 2)
+  discount    Decimal         @default(0) @db.Decimal(18, 2)
+  /// Tax rate in basis points (1700 = 17.00%).
+  taxBps      Int             @default(0)
+  taxAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  total       Decimal         @db.Decimal(18, 2)
+  terms       String?
+  notes       String?
+  sentAt      DateTime?
+  decidedAt   DateTime?
+  /// Project created from this accepted quotation (once).
+  projectId   String?         @unique
+  project     Project?        @relation("QuotationProject", fields: [projectId], references: [id])
+  createdById String
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  items       QuotationItem[]
+
+  @@index([status, createdAt])
+  @@index([clientId])
+  @@index([leadId])
+}
+
+model QuotationItem {
+  id          String    @id @default(cuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  position    Int
+  description String
+  unit        String?
+  /// Quantity in thousandths (1500 = 1.500).
+  qtyMilli    Int
+  unitPrice   Decimal   @db.Decimal(18, 2)
+  lineTotal   Decimal   @db.Decimal(18, 2)
+
+  @@index([quotationId, position])
+}
+
+enum StockKind {
+  RECEIVE
+  ISSUE
+  ADJUST
+}
+
+model Material {
+  id           String          @id @default(cuid())
+  code         String          @unique
+  name         String
+  unit         String
+  category     String?
+  /// Alert threshold in thousandths of the unit.
+  reorderMilli Int             @default(0)
+  active       Boolean         @default(true)
+  notes        String?
+  createdById  String
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  movements    StockMovement[]
+
+  @@index([name])
+}
+
+/// Append-only stock ledger: stock on hand = SUM(delta). Corrections are new ADJUST rows, never edits.
+model StockMovement {
+  id          String    @id @default(cuid())
+  materialId  String
+  material    Material  @relation(fields: [materialId], references: [id])
+  kind        StockKind
+  /// Signed change in thousandths of the unit (RECEIVE > 0, ISSUE < 0, ADJUST either).
+  delta       Int
+  projectId   String?
+  project     Project?  @relation("ProjectStock", fields: [projectId], references: [id])
+  unitCost    Decimal?  @db.Decimal(18, 2)
+  note        String?
+  /// Client-generated key so a double-click or retry records the movement once.
+  requestId   String?   @unique
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  @@index([materialId, createdAt])
+  @@index([projectId])
+}
+
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+enum SiteUpdateKind {
+  PROGRESS
+  ISSUE
+  DELIVERY
+  SAFETY
+}
+
+/// One entry in the site activity feed. Append-only: a correction is a new entry. Employees post only to projects they are assigned to.
+model SiteUpdate {
+  id        String         @id @default(cuid())
+  projectId String
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  authorId  String
+  author    User           @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  kind      SiteUpdateKind @default(PROGRESS)
+  body      String
+  requestId String?        @unique
+  createdAt DateTime       @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+}
