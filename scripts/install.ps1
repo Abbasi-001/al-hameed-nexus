@@ -21,6 +21,8 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
+function New-RandomBytes([int]$n) { $b = New-Object byte[] $n; $g = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $g.GetBytes($b) } finally { $g.Dispose() }; return ,$b }   # Fill() does not exist on Windows PowerShell 5.1
+function Assert-Native($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE). Fix the message above and run the installer again." } }   # PowerShell 5.1 does not stop on a failing .exe by itself
 
 Step "Checking environment"
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Node.js is not installed. Install Node.js LTS from https://nodejs.org first." }
@@ -36,12 +38,14 @@ Step "Creating database role and database (skips if they already exist)"
 $env:PGPASSWORD = $PgAdminPassword
 $q = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$DbUser') THEN CREATE ROLE $DbUser LOGIN PASSWORD '$($DbPassword.Replace("'", "''"))'; END IF; END `$`$;"
 $q | & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -f -   # SQL via stdin: no password in process arguments
-$ab = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Fill($ab); $AppDbPassword = [Convert]::ToBase64String($ab).Replace("+","a").Replace("/","b").Replace("=","")
+Assert-Native "Connecting to PostgreSQL as '$PgAdminUser' (is the PostgreSQL admin password correct?)"
+$ab = New-RandomBytes 24; $AppDbPassword = [Convert]::ToBase64String($ab).Replace("+","a").Replace("/","b").Replace("=","")
 $qa = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$AppDbUser') THEN CREATE ROLE $AppDbUser LOGIN PASSWORD '$AppDbPassword' NOSUPERUSER NOCREATEDB NOCREATEROLE; ELSE ALTER ROLE $AppDbUser PASSWORD '$AppDbPassword'; END IF; END `$`$;"
 $qa | & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -f -   # SQL via stdin: no password in process arguments
+Assert-Native "Creating the application database role"
 $exists = & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$DbName'"
 # UTF8 is required so Urdu names/notes can be stored (a Windows default install may otherwise use WIN1252).
-if (-not $exists) { & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser ENCODING 'UTF8' TEMPLATE template0" }
+if (-not $exists) { & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DbName OWNER $DbUser ENCODING 'UTF8' TEMPLATE template0"; Assert-Native "Creating the database" }
 $enc = (& $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -tAc "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname='$DbName'").Trim()
 if ($enc -ne "UTF8") { throw "Database '$DbName' uses encoding $enc, but UTF8 is required. Drop it and re-run, or create it with ENCODING 'UTF8' TEMPLATE template0." }
 Remove-Item Env:PGPASSWORD
@@ -49,9 +53,9 @@ Remove-Item Env:PGPASSWORD
 Step "Writing .env with freshly generated secrets (never commit this file)"
 if (Test-Path .env) { Write-Host ".env already exists - keeping it (existing encryption key must not change)." }
 else {
-  $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Fill($b); $enc = [Convert]::ToBase64String($b)
-  $b2 = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Fill($b2); $sess = [Convert]::ToBase64String($b2)
-  $b3 = New-Object byte[] 12; [Security.Cryptography.RandomNumberGenerator]::Fill($b3); $setupKey = (($b3 | ForEach-Object { $_.ToString("x2") }) -join "")
+  $b = New-RandomBytes 32; $enc = [Convert]::ToBase64String($b)
+  $b2 = New-RandomBytes 48; $sess = [Convert]::ToBase64String($b2)
+  $b3 = New-RandomBytes 12; $setupKey = (($b3 | ForEach-Object { $_.ToString("x2") }) -join "")
   $ownerUrl = "postgresql://${DbUser}:$([uri]::EscapeDataString($DbPassword))@${DbHost}:${DbPort}/${DbName}"
   $url = "postgresql://${AppDbUser}:${AppDbPassword}@${DbHost}:${DbPort}/${DbName}"
   @"
@@ -74,11 +78,11 @@ NEXUS_SETUP_TOKEN="$setupKey"
 }
 
 Step "Installing dependencies, applying migrations, building"
-npm ci
-npx prisma generate
-npm run db:migrate            # runs as the OWNER role (MIGRATION_DATABASE_URL from .env.migrate)
-npm run db:grants                # gives the server's least-privilege role data access only
-npm run build
+npm ci; Assert-Native "npm ci"
+npx prisma generate; Assert-Native "prisma generate"
+npm run db:migrate; Assert-Native "db:migrate"   # runs as the OWNER role (MIGRATION_DATABASE_URL from .env.migrate)
+npm run db:grants; Assert-Native "db:grants" #               # gives the server's least-privilege role data access only
+npm run build; Assert-Native "npm run build"
 
 Step "Done"
 Write-Host "Start the server with:  scripts\start.ps1 -Port $AppPort"
