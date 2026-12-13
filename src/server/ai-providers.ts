@@ -15,7 +15,7 @@ export const KINDS = ["GEMINI", "OPENAI", "ANTHROPIC", "OPENAI_COMPATIBLE"] as c
 export type Kind = (typeof KINDS)[number];
 
 export const KIND_INFO: Record<Kind, { label: string; defaultModel: string; hint: string }> = {
-  GEMINI: { label: "Google Gemini", defaultModel: "gemini-2.0-flash", hint: "API key from Google AI Studio" },
+  GEMINI: { label: "Google Gemini", defaultModel: "gemini-3.8-flash", hint: "API key from Google AI Studio" },
   OPENAI: { label: "OpenAI", defaultModel: "gpt-4o-mini", hint: "API key from platform.openai.com" },
   ANTHROPIC: { label: "Anthropic Claude", defaultModel: "claude-sonnet-5-5", hint: "API key from console.anthropic.com" },
   OPENAI_COMPATIBLE: { label: "OpenAI-compatible (xAI Grok, NVIDIA, OpenRouter, DeepSeek, Ollama…)", defaultModel: "", hint: "Any service that speaks the OpenAI chat-completions protocol. Enter its Base URL WITHOUT /v1 (e.g. https://api.x.ai, https://integrate.api.nvidia.com, https://openrouter.ai/api) and the exact model name from that provider's documentation." },
