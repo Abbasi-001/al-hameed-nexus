@@ -36,7 +36,7 @@ foreach ($d in "files", "backups") { New-Item -ItemType Directory -Force (Join-P
 
 Step "Creating database role and database (skips if they already exist)"
 $env:PGPASSWORD = $PgAdminPassword
-$q = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$DbUser') THEN CREATE ROLE $DbUser LOGIN PASSWORD '$($DbPassword.Replace("'", "''"))'; END IF; END `$`$;"
+$q = "DO `$`$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='$DbUser') THEN CREATE ROLE $DbUser LOGIN PASSWORD '$($DbPassword.Replace("'", "''"))'; ELSE ALTER ROLE $DbUser PASSWORD '$($DbPassword.Replace("'", "''"))'; END IF; END `$`$;"
 $q | & $psql -h $DbHost -p $DbPort -U $PgAdminUser -d postgres -v ON_ERROR_STOP=1 -f -   # SQL via stdin: no password in process arguments
 Assert-Native "Connecting to PostgreSQL as '$PgAdminUser' (is the PostgreSQL admin password correct?)"
 $ab = New-RandomBytes 24; $AppDbPassword = [Convert]::ToBase64String($ab).Replace("+","a").Replace("/","b").Replace("=","")
