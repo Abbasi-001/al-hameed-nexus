@@ -21,6 +21,7 @@ $ErrorActionPreference = "Stop"
 if ($DbPassword -notmatch '^[A-Za-z0-9._~-]{10,}$') { throw "-DbPassword must be at least 10 characters and use only letters, digits and . _ ~ - (symbols such as @ # $ % break the migration tool's database login). Example: Nexus2026Office" }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
+function Write-Utf8NoBom([string]$Path, [string]$Text) { [IO.File]::WriteAllText((Join-Path (Get-Location) $Path), $Text, (New-Object Text.UTF8Encoding($false))) }   # Windows PowerShell 5.1 Set-Content -Encoding utf8 adds a BOM that breaks node --env-file
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
 function New-RandomBytes([int]$n) { $b = New-Object byte[] $n; $g = [Security.Cryptography.RandomNumberGenerator]::Create(); try { $g.GetBytes($b) } finally { $g.Dispose() }; return ,$b }   # Fill() does not exist on Windows PowerShell 5.1
 function Assert-Native($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE). Fix the message above and run the installer again." } }   # PowerShell 5.1 does not stop on a failing .exe by itself
@@ -72,9 +73,9 @@ NEXUS_STORAGE_DIR='$DataDir\files'
 NEXUS_BACKUP_DIR='$DataDir\backups'
 NEXUS_HTTPS="false"
 NEXUS_SETUP_TOKEN="$setupKey"
-"@ | Set-Content -Encoding utf8 .env
+"@ | ForEach-Object { Write-Utf8NoBom ".env" ($_ + "`r`n") }
   # The OWNER url lives in a SEPARATE file that the web server never loads (a compromised app must not be able to read it).
-  "MIGRATION_DATABASE_URL=`"$ownerUrl`"" | Set-Content -Encoding utf8 .env.migrate
+  Write-Utf8NoBom ".env.migrate" ("MIGRATION_DATABASE_URL=`"$ownerUrl`"`r`n")
   icacls .env.migrate /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
   Write-Host "SETUP KEY (needed once, on the first-run screen): $setupKey   (also stored as NEXUS_SETUP_TOKEN in .env)"
   # Restrict the file to the current user.
