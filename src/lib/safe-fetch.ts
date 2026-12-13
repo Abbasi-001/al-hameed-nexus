@@ -128,7 +128,7 @@ export async function safeFetch(input: string | URL, init: RequestInit = {}, opt
       res.on("error", () => reject(new SafeFetchError("Connection failed", "NETWORK")));
     });
     req.on("timeout", () => { const e = new Error("timeout"); e.name = "TimeoutError"; req.destroy(e); });
-    req.on("error", (e) => reject(e instanceof SafeFetchError || e.name === "TimeoutError" ? e : new SafeFetchError("Connection failed", "NETWORK")));
+    req.on("error", (e) => { const code = (e as NodeJS.ErrnoException).code; reject(e instanceof SafeFetchError || e.name === "TimeoutError" ? e : new SafeFetchError(code && /^[A-Z0-9_]{3,40}$/.test(code) ? `Connection failed (${code})` : "Connection failed", "NETWORK")); });
     init.signal?.addEventListener("abort", () => { const e = new Error("aborted"); e.name = "AbortError"; req.destroy(e); }, { once: true });
     if (body !== undefined) req.write(body);
     req.end();

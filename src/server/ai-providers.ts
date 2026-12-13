@@ -189,7 +189,7 @@ async function callProvider(p: { kind: Kind; model: string; baseUrl: string | nu
     res = await fetchImpl(call.url, call.init);
   } catch (e) {
     const timeout = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
-    throw new AiError(timeout ? "The provider did not answer in time" : "Could not reach the provider", "PROVIDER");
+    throw new AiError(timeout ? "The provider did not answer in time" : `Could not reach the provider${e instanceof Error && e.name === "SafeFetchError" ? ` - ${e.message}` : ""}`, "PROVIDER");
   }
   const text = await res.text().catch(() => "");
   if (!res.ok) {
