@@ -14,6 +14,8 @@ const guardedFetch: FetchLike = (url, init) => safeFetch(url, init, { allowPriva
 export const KINDS = ["GEMINI", "OPENAI", "ANTHROPIC", "OPENAI_COMPATIBLE"] as const;
 export type Kind = (typeof KINDS)[number];
 
+const GEMINI_THINKING_HEADROOM = 2048;
+
 export const KIND_INFO: Record<Kind, { label: string; defaultModel: string; hint: string }> = {
   GEMINI: { label: "Google Gemini", defaultModel: "gemini-3.8-flash", hint: "API key from Google AI Studio" },
   OPENAI: { label: "OpenAI", defaultModel: "gpt-4o-mini", hint: "API key from platform.openai.com" },
@@ -160,8 +162,8 @@ function buildCall(p: { kind: Kind; model: string; baseUrl: string | null }, key
   if (p.kind === "GEMINI") {
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model)}:generateContent`,
-      init: json({ "x-goog-api-key": key }, { contents: [{ role: "user", parts: [{ text: r.prompt }] }], ...(r.system ? { systemInstruction: { parts: [{ text: r.system }] } } : {}), generationConfig: { maxOutputTokens: max } }),
-      extract: (j) => ((j as { candidates?: { content?: { parts?: { text?: string }[] } }[] }).candidates?.[0]?.content?.parts ?? []).map((x) => x.text ?? "").join(""),
+      init: json({ "x-goog-api-key": key }, { contents: [{ role: "user", parts: [{ text: r.prompt }] }], ...(r.system ? { systemInstruction: { parts: [{ text: r.system }] } } : {}), generationConfig: { maxOutputTokens: max + GEMINI_THINKING_HEADROOM } }), // newer Gemini models count their hidden "thinking" tokens in this limit; without headroom a short reply can come back empty
+      extract: (j) => ((j as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] }).candidates?.[0]?.content?.parts ?? []).filter((x) => !x.thought).map((x) => x.text ?? "").join(""),
     };
   }
   if (p.kind === "ANTHROPIC") {
