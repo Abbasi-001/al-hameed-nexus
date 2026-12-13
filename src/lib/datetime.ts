@@ -15,3 +15,36 @@ export function stampPkt(d: Date): string {
 export function dayPkt(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
+
+const DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** Today's calendar date in office (Pakistan) time as "YYYY-MM-DD". Attendance days are plain dates, never UTC instants. */
+export function todayPkt(now: Date = new Date()): string {
+  return DAY_FMT.format(now);
+}
+
+/** "YYYY-MM" of a "YYYY-MM-DD" day. */
+export function monthOfDay(day: string): string {
+  return day.slice(0, 7);
+}
+
+export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The N most recent months ending with the current office month, newest first. */
+export function recentMonths(count: number, now: Date = new Date()): string[] {
+  const [y, m] = monthOfDay(todayPkt(now)).split("-").map(Number) as [number, number];
+  return Array.from({ length: count }, (_, i) => {
+    const idx = y * 12 + (m - 1) - i;
+    return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`;
+  });
+}
+
+/** First day (inclusive) and first day of the next month (exclusive) as UTC-midnight dates, for @db.Date columns. */
+export function monthBounds(month: string): { from: Date; to: Date } {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return { from: new Date(Date.UTC(y, m - 1, 1)), to: new Date(Date.UTC(y, m, 1)) };
+}
+
+export function dayToDate(day: string): Date {
+  return new Date(`${day}T00:00:00.000Z`);
+}

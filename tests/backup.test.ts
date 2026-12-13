@@ -5,7 +5,7 @@ import { execSync } from "node:child_process";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "@/lib/db";
-import { db, ensureAccounts, makeUser } from "./helpers";
+import { db, ensureAccounts, makeUser, reverseVia } from "./helpers";
 import { createBackup, extractBackup, pruneBackups, restoreBackup, verifyBackup } from "@/server/backup";
 import { listBackups, runBackup } from "@/server/backup-admin";
 import { recordQuickEntry } from "@/server/finance";
@@ -173,6 +173,28 @@ describe("restore into a fresh database (disaster recovery drill)", () => {
     }
   }, 120_000);
 
+  it("restores a ledger that contains an approved reversal (the reversal guard must not block the restore)", async () => {
+    const maker = { id: (await makeUser("SUPER_ADMIN")).id, role: "SUPER_ADMIN" as const };
+    const { entry } = await recordQuickEntry(maker, { kind: "income", type: "ADVANCE", method: "BANK", amount: "4321.00", idempotencyKey: `bk-rev-${Date.now()}-key`, date: "2026-01-11", description: "Reversal restore drill", projectId }, db);
+    await approveEntry(checker, entry.id, db);
+    const reversal = await reverseVia(entry.id, "Backup restore drill", db);
+    const backup = await createBackup({ client: db, outDir: out, storageDir: store, now: new Date(Date.now() + 5000) });
+    const url = await freshDatabase("nexus_restore_rev");
+    const target = createDb(url);
+    try {
+      await restoreBackup({ file: backup.file, client: target, storageDir: path.join(root, "restored-rev") });
+      const back = await target.journalEntry.findUniqueOrThrow({ where: { id: reversal.id } });
+      expect(back.reversesId).toBe(entry.id);
+      // Every rule that was relaxed during the restore is back on afterwards (tgenabled "O" = enabled).
+      const trg = await target.$queryRawUnsafe<{ tgname: string; tgenabled: string }[]>(`SELECT tgname::text AS tgname, tgenabled::text AS tgenabled FROM pg_trigger WHERE tgname IN ('journal_reversal_requires_approval', 'journal_closed_period_ins', 'reversal_request_born_pending')`);
+      expect(trg.map((x) => x.tgname).sort()).toEqual(["journal_closed_period_ins", "journal_reversal_requires_approval", "reversal_request_born_pending"]);
+      expect(trg.every((x) => x.tgenabled === "O")).toBe(true);
+      // and the restored request keeps its approved state
+      expect((await target.reversalRequest.findFirstOrThrow({ where: { entryId: entry.id } })).status).toBe("APPROVED");
+    } finally {
+      await target.$disconnect();
+    }
+  }, 120_000);
   it("refuses to restore over existing data or into a non-empty storage folder", async () => {
     const backup = await createBackup({ client: db, outDir: out, storageDir: store, now: new Date(Date.now() + 4000) });
     await expect(restoreBackup({ file: backup.file, client: db, storageDir: path.join(root, "x1") })).rejects.toThrow(/not empty/);

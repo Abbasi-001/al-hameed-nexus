@@ -318,6 +318,13 @@ async function fkOrder(client: PrismaClient, tables: string[]): Promise<string[]
   return out;
 }
 
+/** Rules for NEW activity that would wrongly reject finished history while it is being reloaded (see restoreBackup). */
+const RESTORE_RELAXED_TRIGGERS = [
+  { table: "JournalEntry", trigger: "journal_reversal_requires_approval" }, // needs the ReversalRequest row, which loads after JournalEntry
+  { table: "JournalEntry", trigger: "journal_closed_period_ins" }, // Company (with the closed-books date) loads before old entries
+  { table: "ReversalRequest", trigger: "reversal_request_born_pending" }, // restored requests are already APPROVED/REJECTED
+] as const;
+
 export interface RestoreResult { manifest: Manifest; rows: number; files: number }
 
 /**
@@ -345,7 +352,12 @@ export async function restoreBackup(o: { file: string; client: PrismaClient; sto
       async (tx) => {
         // The stock guard validates a running balance per INSERT; a restore loads finished history in one statement (and the
         // active flag is the FINAL state), so switch it off for this transaction only and verify the result afterwards.
-        const guardTables = order.includes("StockMovement");
+        // Restoring loads FINISHED history in table order, not the order it was created in, so row-level rules that only make
+        // sense for new activity are switched off for this one transaction (DDL is transactional: an error rolls it all back,
+        // and each rule is switched back on before commit). Reversals are re-verified below.
+        const relaxed = RESTORE_RELAXED_TRIGGERS.filter((g) => order.includes(g.table));
+        for (const g of relaxed) await tx.$executeRawUnsafe(`ALTER TABLE "${g.table}" DISABLE TRIGGER ${g.trigger}`);
+        const guardReversals = order.includes("JournalEntry") && order.includes("ReversalRequest");        const guardTables = order.includes("StockMovement");
         if (guardTables) await tx.$executeRawUnsafe(`ALTER TABLE "StockMovement" DISABLE TRIGGER stock_movement_guard`);
         for (const t of order) {
           const text = await fs.readFile(path.join(staging, "database", `${t}.json`), "utf8");
@@ -357,6 +369,13 @@ export async function restoreBackup(o: { file: string; client: PrismaClient; sto
           await tx.$executeRawUnsafe(`ALTER TABLE "StockMovement" ENABLE TRIGGER stock_movement_guard`);
           const bad = await tx.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM (SELECT 1 FROM "StockMovement" GROUP BY "materialId" HAVING SUM("delta") < 0) x`);
           if (Number(bad[0]?.n ?? 0) > 0) throw new BackupError("Backup is inconsistent: a material has negative stock. Nothing was restored.");
+        }
+        for (const g of relaxed) await tx.$executeRawUnsafe(`ALTER TABLE "${g.table}" ENABLE TRIGGER ${g.trigger}`);
+        if (guardReversals) {
+          const orphan = await tx.$queryRawUnsafe<{ n: bigint }[]>(
+            `SELECT count(*) AS n FROM "JournalEntry" e WHERE e."reversesId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "ReversalRequest" r JOIN "JournalEntry" o ON o."id" = r."entryId" WHERE r."entryId" = e."reversesId" AND r."status" = 'APPROVED' AND r."decidedById" = e."createdById" AND o."createdById" <> r."decidedById")`,
+          );
+          if (Number(orphan[0]?.n ?? 0) > 0) throw new BackupError("Backup is inconsistent: a reversal has no approved reversal request. Nothing was restored.");
         }
         // Keep auto-increment counters ahead of the restored data.
         const seqs = await tx.$queryRaw<{ t: string; c: string }[]>`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND column_default LIKE 'nextval(%'`;

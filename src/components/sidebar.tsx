@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BadgeCheck, Briefcase, Database, HardHat, LayoutDashboard, LogOut, Users, ContactRound, Wallet, ListChecks, ClipboardList, FolderOpen, ArchiveRestore, Sparkles, Menu, X, ScrollText, Bell, Target, FileText, Boxes, Radio, Bot, Crosshair } from "lucide-react";
+import { BadgeCheck, Briefcase, Database, HardHat, LayoutDashboard, LogOut, Users, ContactRound, Wallet, ListChecks, ClipboardList, FolderOpen, ArchiveRestore, Sparkles, Menu, X, ScrollText, Bell, Target, FileText, Boxes, Radio, Bot, Crosshair, CalendarCheck, Banknote } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const NAV = [
@@ -17,6 +17,8 @@ const NAV = [
   { href: "/dashboard/inventory", label: "Inventory", icon: Boxes },
   { href: "/dashboard/activity", label: "Site activity", icon: Radio },
   { href: "/dashboard/employees", label: "Employees", icon: Briefcase },
+  { href: "/dashboard/attendance", label: "Attendance", icon: CalendarCheck },
+  { href: "/dashboard/salary", label: "Salary", icon: Banknote },
   { href: "/dashboard/documents", label: "Documents", icon: FolderOpen },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
   { href: "/dashboard/tasks", label: "Tasks", icon: ListChecks },

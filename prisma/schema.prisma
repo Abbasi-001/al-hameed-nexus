@@ -119,12 +119,16 @@ model User {
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
-  sessions    Session[]
-  invitations Invitation[]     @relation("InvitedBy")
-  clientOf    Client?          @relation("ClientUser")
-  grants      UserPermission[]
-  employeeOf  Employee?        @relation("EmployeeUser")
-  siteUpdates SiteUpdate[]
+  sessions          Session[]
+  invitations       Invitation[]     @relation("InvitedBy")
+  clientOf          Client?          @relation("ClientUser")
+  grants            UserPermission[]
+  employeeOf        Employee?        @relation("EmployeeUser")
+  siteUpdates       SiteUpdate[]
+  attendance        Attendance[]     @relation("AttendanceEmployee")
+  attendanceDecided Attendance[]     @relation("AttendanceDecider")
+  salaryPayments    SalaryPayment[]  @relation("SalaryEmployee")
+  salaryActions     SalaryPayment[]  @relation("SalaryPaidBy")
 
   @@index([role, status])
 }
@@ -808,4 +812,58 @@ model SiteUpdate {
   @@index([projectId, createdAt])
   @@index([authorId, createdAt])
   @@index([createdAt])
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+}
+
+enum LeaveDecision {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// One row per employee login per office calendar day. `day` is a plain date (office timezone), never a UTC instant.
+model Attendance {
+  id               String           @id @default(cuid())
+  userId           String
+  user             User             @relation("AttendanceEmployee", fields: [userId], references: [id], onDelete: Restrict)
+  day              DateTime         @db.Date
+  status           AttendanceStatus
+  /// Required when the employee chose Leave; kept after a rejection so the history stays readable.
+  leaveReason      String?
+  /// Set only for leave requests: PENDING until an administrator decides (APPROVED keeps LEAVE, REJECTED becomes ABSENT).
+  leaveDecision    LeaveDecision?
+  decidedById      String?
+  decidedBy        User?            @relation("AttendanceDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedAt        DateTime?
+  /// Set when an administrator corrected the day; the employee can no longer change it.
+  correctionReason String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@unique([userId, day])
+  @@index([day])
+  @@index([leaveDecision, day])
+}
+
+/// Only whether a month's salary was paid. No amount is stored anywhere. A removed tick is kept (revoked*) for the audit trail.
+model SalaryPayment {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation("SalaryEmployee", fields: [userId], references: [id], onDelete: Restrict)
+  /// "YYYY-MM"
+  month        String
+  paidById     String
+  paidBy       User      @relation("SalaryPaidBy", fields: [paidById], references: [id], onDelete: Restrict)
+  paidAt       DateTime  @default(now())
+  revokedAt    DateTime?
+  revokeReason String?
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, month])
+  @@index([month])
 }

@@ -33,6 +33,10 @@ export const PERMISSIONS = [
   "portal.view.own",
   "documents.upload.project",
   "finance.enter.own",
+  "attendance.mark.own",
+  "attendance.manage",
+  "salary.manage",
+  "salary.view.own",
 ] as const;
 
 /**
@@ -49,7 +53,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 const MATRIX: Record<Role, readonly Permission[]> = {
   SUPER_ADMIN: PERMISSIONS,
   // Employees never get projects.view (it exposes contract value, budget and profit). They see only their own assigned tasks.
-  EMPLOYEE: ["tasks.view.own", "worksheets.submit.own", "portal.view.own", "site.post.own"],
+  EMPLOYEE: ["tasks.view.own", "worksheets.submit.own", "portal.view.own", "site.post.own", "attendance.mark.own", "salary.view.own"],
   CLIENT: ["portal.view.own"],
 };
 

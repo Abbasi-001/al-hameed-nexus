@@ -14,6 +14,10 @@ import { Empty } from "@/components/ui";
 import { myUpdates, postableProjects } from "@/server/site-updates";
 import { SiteUpdateForm } from "@/components/site-update-form";
 import { KIND_LABEL } from "@/lib/site-kinds";
+import { myAttendance } from "@/server/attendance";
+import { mySalary } from "@/server/salary";
+import { PortalAttendance, PortalSalary } from "@/components/portal-attendance";
+import { todayPkt } from "@/lib/datetime";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +49,7 @@ export default async function Portal() {
     );
   }
 
-  const [site, siteProjects] = await Promise.all([myUpdates(user), postableProjects(user)]);
+  const [site, siteProjects, attendance, salary] = await Promise.all([myUpdates(user), postableProjects(user), myAttendance(user), mySalary(user)]);
   const [tasks, sheets, projects, notes] = await Promise.all([
     myTasks(user),
     myWorksheets(user),
@@ -67,6 +71,9 @@ export default async function Portal() {
       {canFinance && <Link href="/portal/finance" className="card block p-4 text-sm font-medium hover:border-accent">Finance entries → record income / expenses (needs admin approval)</Link>}
 
       {notes.rows.length > 0 && <section className="card p-5"><h2 className="mb-2 text-sm font-semibold">Notifications</h2><NotificationList rows={notes.rows.slice(0, 8)} unread={notes.unread} /></section>}
+
+      <PortalAttendance today={todayPkt()} rows={attendance} />
+      <PortalSalary months={salary} />
 
       <section className="card p-5">
         <h2 className="mb-3 text-sm font-semibold">My tasks ({open.length} open)</h2>
