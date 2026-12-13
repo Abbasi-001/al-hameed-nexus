@@ -51,7 +51,11 @@ if ($enc -ne "UTF8") { throw "Database '$DbName' uses encoding $enc, but UTF8 is
 Remove-Item Env:PGPASSWORD
 
 Step "Writing .env with freshly generated secrets (never commit this file)"
-if (Test-Path .env) { Write-Host ".env already exists - keeping it (existing encryption key must not change)." }
+if (Test-Path .env) {
+  $envDb = (Select-String -Path .env -Pattern '^DATABASE_URL="?([^"\r\n]+)' | Select-Object -First 1).Matches.Groups[1].Value
+  if ($envDb -and $envDb -notmatch ":${DbPort}/") { throw "An old .env in this folder points to a different database ($($envDb -replace '//[^@]*@','//***@')). Rename or delete .env (keep a copy if it holds real data), then run the installer again." }
+  Write-Host ".env already exists - keeping it (existing encryption key must not change)."
+}
 else {
   $b = New-RandomBytes 32; $enc = [Convert]::ToBase64String($b)
   $b2 = New-RandomBytes 48; $sess = [Convert]::ToBase64String($b2)
