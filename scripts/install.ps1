@@ -18,6 +18,7 @@ param(
   [int]$AppPort = 3000
 )
 $ErrorActionPreference = "Stop"
+if ($DbPassword -notmatch '^[A-Za-z0-9._~-]{10,}$') { throw "-DbPassword must be at least 10 characters and use only letters, digits and . _ ~ - (symbols such as @ # $ % break the migration tool's database login). Example: Nexus2026Office" }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 function Step($m) { Write-Host "`n==> $m" -ForegroundColor Yellow }
