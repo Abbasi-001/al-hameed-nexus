@@ -11,9 +11,9 @@ src/generated/
 *.key
 *.log
 .devdata/
-data/
-backups/
-storage/
+/data/
+/backups/
+/storage/
 *.sql.enc
 *.dump
 coverage/
