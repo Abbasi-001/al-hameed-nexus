@@ -53,7 +53,7 @@ export function AddProviderForm({ kinds }: { kinds: { value: string; label: stri
   );
 }
 
-export function ProviderRowActions({ id, enabled, isDefault }: { id: string; enabled: boolean; isDefault: boolean }) {
+export function ProviderRowActions({ id, enabled, isDefault, model }: { id: string; enabled: boolean; isDefault: boolean; model: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -78,6 +78,7 @@ export function ProviderRowActions({ id, enabled, isDefault }: { id: string; ena
         <Button type="button" variant="ghost" className={b} disabled={!!busy} onClick={() => call("test", `/api/ai/providers/${id}/test`, "POST")}>{busy === "test" ? "Testing…" : "Test"}</Button>
         {!isDefault && enabled && <Button type="button" variant="ghost" className={b} disabled={!!busy} onClick={() => call("default", `/api/ai/providers/${id}/default`, "POST")}>Make default</Button>}
         <Button type="button" variant="ghost" className={b} disabled={!!busy} onClick={() => call("toggle", `/api/ai/providers/${id}`, "PATCH", { enabled: !enabled })}>{enabled ? "Disable" : "Enable"}</Button>
+        <Button type="button" variant="ghost" className={b} disabled={!!busy} onClick={() => { const next = window.prompt("Model name (exactly as the provider lists it)", model)?.trim(); if (next && next !== model) void call("model", `/api/ai/providers/${id}`, "PATCH", { model: next }); }}>Change model</Button>
         <Button type="button" variant="ghost" className={b} onClick={() => setRotate((v) => !v)}>Change key</Button>
         <Button type="button" variant="ghost" className={`${b} text-danger`} disabled={!!busy} onClick={() => { if (window.confirm("Delete this provider and its usage history?")) void call("delete", `/api/ai/providers/${id}`, "DELETE"); }}>Delete</Button>
       </div>

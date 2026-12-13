@@ -27,7 +27,7 @@ export default async function AiSettings() {
                 <span className="text-muted"> · {p.calls24h} calls in 24 h{p.dailyCallLimit ? ` / limit ${p.dailyCallLimit}` : ""}</span>
               </p>
             </div>
-            <ProviderRowActions id={p.id} enabled={p.enabled} isDefault={p.isDefault} />
+            <ProviderRowActions id={p.id} enabled={p.enabled} isDefault={p.isDefault} model={p.model} />
           </article>
         ))}
       </section>
