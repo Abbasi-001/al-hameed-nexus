@@ -27,6 +27,7 @@ const env = {
   NEXUS_HTTPS: "false",
   NEXUS_MAIL_MODE: "memory",
   NEXUS_SETUP_TOKEN: "e2e-setup-key-not-a-secret",
+  NEXUS_WHATSAPP: "03000000000", // a dummy number for the blue-tick test; WhatsApp is never contacted
 };
 fs.mkdirSync(env.NEXUS_STORAGE_DIR, { recursive: true });
 fs.mkdirSync(env.NEXUS_BACKUP_DIR, { recursive: true });

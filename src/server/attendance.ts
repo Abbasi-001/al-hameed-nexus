@@ -4,7 +4,7 @@ import { db as defaultDb } from "@/lib/db";
 import { ForbiddenError, assertCan } from "@/lib/rbac";
 import { audit } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
-import { dayToDate, monthBounds, MONTH_RE, todayPkt } from "@/lib/datetime";
+import { dayToDate, monthBounds, MONTH_RE, timePkt, todayPkt, workedText } from "@/lib/datetime";
 import { notifyAdmins, notifyUser } from "@/server/notifications";
 import { employeeFor, WorkError } from "@/server/tasks";
 
@@ -44,22 +44,50 @@ export async function markMyAttendance(actor: Actor, raw: unknown, client: Prism
     const prior = await tx.attendance.findUnique({ where: { userId_day: { userId: actor.id, day } } });
     if (prior && (prior.leaveDecision === "APPROVED" || prior.leaveDecision === "REJECTED" || prior.correctionReason))
       throw new WorkError("An administrator has already decided today. Ask them to correct it.");
-    if (prior && prior.status === d.status && (d.status !== "LEAVE" || prior.leaveReason === reason)) return { row: prior, changed: false };
+    const now = new Date();
+    // Present is also the check-in: the first time it is pressed today the time is kept (never overwritten later).
+    const needsCheckIn = d.status === "PRESENT" && !prior?.checkInAt;
+    if (prior && prior.status === d.status && (d.status !== "LEAVE" || prior.leaveReason === reason) && !needsCheckIn) return { row: prior, changed: false };
     const data = d.status === "LEAVE"
       ? { status: d.status, leaveReason: reason, leaveDecision: "PENDING" as const }
-      : { status: d.status, leaveReason: null, leaveDecision: null };
+      : { status: d.status, leaveReason: null, leaveDecision: null, ...(d.status === "PRESENT" ? { checkInAt: now, checkOutAt: null } : {}) };
     const row = prior
       ? await tx.attendance.update({ where: { id: prior.id }, data })
       : await tx.attendance.create({ data: { userId: actor.id, day, ...data } });
     await audit({ userId: actor.id, action: "attendance.mark", entity: "Attendance", entityId: row.id, metadata: { day: todayPkt(), status: d.status } }, tx);
-    return { row, changed: true };
+    return { row, changed: true, checkedIn: needsCheckIn };
   });
 
   if (result.changed && d.status === "LEAVE") {
     const who = await client.user.findUnique({ where: { id: actor.id }, select: { name: true } });
     await notifyAdmins({ kind: "leave.request", title: `Leave request — ${who?.name ?? "employee"} (${todayPkt()})`, body: reason ?? undefined, link: "/dashboard/approvals" }, client);
   }
+  if ("checkedIn" in result && result.checkedIn && result.row.checkInAt) {
+    const who = await client.user.findUnique({ where: { id: actor.id }, select: { name: true } });
+    await notifyAdmins({ kind: "attendance.in", title: `${who?.name ?? "Employee"} checked in at ${timePkt(result.row.checkInAt)}`, link: "/dashboard/attendance" }, client);
+  }
   return result.row;
+}
+
+/** Check out: only after checking in today, only once, and never before the check-in time. */
+export async function checkOutMyDay(actor: Actor, client: PrismaClient = defaultDb) {
+  assertCan(actor.role, "attendance.mark.own");
+  const emp = await employeeFor(actor, client);
+  if (!emp) throw new WorkError("No active employee profile is linked to this login", "NO_PROFILE");
+  const day = dayToDate(todayPkt());
+  const row = await client.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`attendance:${actor.id}`}))`;
+    const prior = await tx.attendance.findUnique({ where: { userId_day: { userId: actor.id, day } } });
+    if (!prior || prior.status !== "PRESENT" || !prior.checkInAt) throw new WorkError("Press Present first to check in, then you can check out");
+    if (prior.checkOutAt) throw new WorkError(`You already checked out at ${timePkt(prior.checkOutAt)}`);
+    const now = new Date();
+    const saved = await tx.attendance.update({ where: { id: prior.id }, data: { checkOutAt: now.getTime() < prior.checkInAt.getTime() ? prior.checkInAt : now } });
+    await audit({ userId: actor.id, action: "attendance.checkout", entity: "Attendance", entityId: saved.id, metadata: { day: todayPkt() } }, tx);
+    return saved;
+  });
+  const who = await client.user.findUnique({ where: { id: actor.id }, select: { name: true } });
+  await notifyAdmins({ kind: "attendance.out", title: `${who?.name ?? "Employee"} checked out at ${timePkt(row.checkOutAt)}${workedText(row.checkInAt, row.checkOutAt) ? ` (${workedText(row.checkInAt, row.checkOutAt)})` : ""}`, link: "/dashboard/attendance" }, client);
+  return row;
 }
 
 /** The employee's own last 60 days (newest first). */
@@ -70,8 +98,17 @@ export async function myAttendance(actor: Actor, client: PrismaClient = defaultD
   return client.attendance.findMany({
     where: { userId: actor.id, day: { gte: since } },
     orderBy: { day: "desc" },
-    select: { id: true, day: true, status: true, leaveReason: true, leaveDecision: true, correctionReason: true },
+    select: { id: true, day: true, status: true, leaveReason: true, leaveDecision: true, correctionReason: true, checkInAt: true, checkOutAt: true },
   });
+}
+
+/** Who is in, who has left and who has not marked yet, for one day (default today). Administrators only. */
+export async function dayBoard(actor: Actor, day: string = todayPkt(), client: PrismaClient = defaultDb) {
+  assertCan(actor.role, "attendance.manage");
+  const employees = await client.employee.findMany({ where: { userId: { not: null }, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { userId: true, code: true, name: true } });
+  const rows = await client.attendance.findMany({ where: { day: dayToDate(day) }, select: { userId: true, status: true, leaveDecision: true, checkInAt: true, checkOutAt: true } });
+  const byUser = new Map(rows.map((r) => [r.userId, r]));
+  return employees.map((e) => ({ userId: e.userId as string, code: e.code, name: e.name, row: byUser.get(e.userId as string) ?? null }));
 }
 
 /** Leave requests waiting for an administrator. */
@@ -152,7 +189,7 @@ export async function listMonth(actor: Actor, q: MonthQuery = {}, client: Prisma
   const rows = await client.attendance.findMany({
     where: { day: { gte: from, lt: to }, ...(q.userId ? { userId: q.userId } : {}) },
     orderBy: [{ day: "desc" }],
-    select: { id: true, userId: true, day: true, status: true, leaveReason: true, leaveDecision: true, correctionReason: true },
+    select: { id: true, userId: true, day: true, status: true, leaveReason: true, leaveDecision: true, correctionReason: true, checkInAt: true, checkOutAt: true },
   });
   const summary = employees.map((e) => {
     const mine = rows.filter((r) => r.userId === e.userId);
@@ -174,7 +211,7 @@ export async function listMonth(actor: Actor, q: MonthQuery = {}, client: Prisma
 export async function exportMonthCsv(actor: Actor, month: string, client: PrismaClient = defaultDb) {
   const { records } = await listMonth(actor, { month }, client);
   return toCsv(
-    ["Employee code", "Employee", "Date", "Status", "Leave decision", "Reason", "Correction reason"],
-    records.slice().reverse().map((r) => [r.employeeCode, r.employeeName, r.day.toISOString().slice(0, 10), STATUS_LABEL[r.status], r.leaveDecision ?? "", r.leaveReason ?? "", r.correctionReason ?? ""]),
+    ["Employee code", "Employee", "Date", "Status", "Check in (PKT)", "Check out (PKT)", "Hours worked", "Leave decision", "Reason", "Correction reason"],
+    records.slice().reverse().map((r) => [r.employeeCode, r.employeeName, r.day.toISOString().slice(0, 10), STATUS_LABEL[r.status], r.checkInAt ? timePkt(r.checkInAt) : "", r.checkOutAt ? timePkt(r.checkOutAt) : "", workedText(r.checkInAt, r.checkOutAt) ?? "", r.leaveDecision ?? "", r.leaveReason ?? "", r.correctionReason ?? ""]),
   );
 }

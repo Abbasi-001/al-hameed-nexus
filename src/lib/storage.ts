@@ -1,6 +1,24 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { del, get, put } from "@vercel/blob";
+
+/**
+ * Where files live. On a normal server (the office laptop or a VPS) they sit in a private folder on disk.
+ * On Vercel there is no persistent disk, so when BLOB_READ_WRITE_TOKEN is set they go to a PRIVATE Vercel Blob store instead
+ * (never public: they are only reachable through the same authorized endpoints either way).
+ */
+const blobEnabled = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+
+async function writeStored(rel: string, buf: Uint8Array): Promise<void> {
+  if (blobEnabled()) {
+    await put(rel, Buffer.from(buf), { access: "private", addRandomSuffix: false, allowOverwrite: false });
+    return;
+  }
+  const abs = resolveInside(rel);
+  await fs.mkdir(path.dirname(abs), { recursive: true });
+  await fs.writeFile(abs, buf, { flag: "wx" });
+}
 
 /** Private file storage OUTSIDE the web root. Files are only reachable through authorized endpoints. */
 export function storageRoot(): string {
@@ -30,15 +48,14 @@ export class StorageError extends Error {
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 /** Saves an image under a server-generated random name. Returns the relative path to store in the DB. */
-export async function saveImage(buf: Uint8Array, folder: "logos"): Promise<string> {
+export async function saveImage(buf: Uint8Array, folder: "logos" | "avatars"): Promise<string> {
   if (buf.length === 0) throw new StorageError("Empty file");
   if (buf.length > MAX_IMAGE_BYTES) throw new StorageError("Image is larger than 2 MB");
   const kind = detectImage(buf);
   if (!kind) throw new StorageError("Only PNG, JPEG or WebP images are allowed");
   const rel = path.posix.join(folder, `${randomBytes(16).toString("hex")}.${kind === "jpeg" ? "jpg" : kind}`);
-  const abs = resolveInside(rel);
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, buf, { flag: "wx" });
+  resolveInside(rel); // refuse a bad path before anything is written
+  await writeStored(rel, buf);
   return rel;
 }
 
@@ -65,16 +82,16 @@ export function detectFile(buf: Uint8Array, originalName: string): DetectedFile 
 }
 
 /** Saves any allowed document under a random server-side name; returns what to record in the database. */
-export async function saveDocument(buf: Uint8Array, originalName: string) {
+export async function saveDocument(buf: Uint8Array, originalName: string, opts: { folder?: string; maxBytes?: number } = {}) {
+  const maxBytes = opts.maxBytes ?? MAX_DOC_BYTES;
   if (buf.length === 0) throw new StorageError("Empty file");
-  if (buf.length > MAX_DOC_BYTES) throw new StorageError("File is larger than 25 MB");
+  if (buf.length > maxBytes) throw new StorageError(`File is larger than ${Math.round(maxBytes / (1024 * 1024) * 10) / 10} MB`);
   const kind = detectFile(buf, originalName);
   if (!kind) throw new StorageError("Allowed files: PDF, PNG, JPEG, WebP, DOCX, XLSX");
   const now = new Date();
-  const rel = path.posix.join("documents", String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, "0"), `${randomBytes(16).toString("hex")}.${kind.ext}`);
-  const abs = resolveInside(rel);
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, buf, { flag: "wx" });
+  const rel = path.posix.join(opts.folder ?? "documents", String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, "0"), `${randomBytes(16).toString("hex")}.${kind.ext}`);
+  resolveInside(rel); // refuse a bad path before anything is written
+  await writeStored(rel, buf);
   return { rel, ext: kind.ext, mime: kind.mime, isImage: kind.isImage, size: buf.length, sha256: createHash("sha256").update(buf).digest("hex") };
 }
 
@@ -86,10 +103,21 @@ export function resolveInside(rel: string, root = storageRoot()): string {
 }
 
 export async function readStored(rel: string): Promise<Buffer> {
+  if (blobEnabled()) {
+    resolveInside(rel);
+    const r = await get(rel, { access: "private", useCache: false });
+    if (!r || r.statusCode !== 200) throw new StorageError("File not found");
+    return Buffer.from(await new Response(r.stream).arrayBuffer());
+  }
   return fs.readFile(/* turbopackIgnore: true */ resolveInside(rel));
 }
 
 export async function removeStored(rel: string | null | undefined): Promise<void> {
   if (!rel) return;
+  if (blobEnabled()) {
+    resolveInside(rel);
+    await del(rel);
+    return;
+  }
   await fs.rm(resolveInside(rel), { force: true });
 }

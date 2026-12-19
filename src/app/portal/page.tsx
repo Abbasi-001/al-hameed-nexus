@@ -18,12 +18,26 @@ import { myAttendance } from "@/server/attendance";
 import { mySalary } from "@/server/salary";
 import { PortalAttendance, PortalSalary } from "@/components/portal-attendance";
 import { todayPkt } from "@/lib/datetime";
+import { PortalTabs, parsePortalTab } from "@/components/portal-tabs";
+import { AttendanceDonut, SalaryDonut } from "@/components/donut-chart";
+import { ThemeSwitcher } from "@/components/theme-switcher";
+import { RecognitionCard } from "@/components/recognition-card";
+import { VerifiedBadge } from "@/components/verified-badge";
+import { latestWinner } from "@/server/recognition";
+import { ChatPanel } from "@/components/chat-panel";
+import { PortalProfile } from "@/components/portal-profile";
+import { ReportFooter } from "@/components/report-footer";
+import { Avatar, avatarVersion } from "@/components/avatar";
+import { db as avatarDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 const BADGE: Record<string, string> = { TODO: "bg-bg-warm text-muted", IN_PROGRESS: "bg-amber-50 text-amber-700", BLOCKED: "bg-red-50 text-danger", DONE: "bg-green-50 text-ok", SUBMITTED: "bg-amber-50 text-amber-700", APPROVED: "bg-green-50 text-ok", RETURNED: "bg-red-50 text-danger" };
 
-export default async function Portal() {
+export default async function Portal({ searchParams }: { searchParams: Promise<{ tab?: string; room?: string }> }) {
+  const sp = await searchParams;
+  const tab = parsePortalTab(sp.tab);
+  const room = sp.room === "admin" ? "admin" : "team";
   const user = await currentUser();
   if (!user) redirect("/login");
   if (user.mustChangePassword) redirect("/account/password"); // temporary password: nothing else until it is changed
@@ -59,21 +73,55 @@ export default async function Portal() {
   const canUpload = await hasGrant(user, "documents.upload.project");
   const canFinance = await hasGrant(user, "finance.enter.own");
   const today = new Date().toISOString().slice(0, 10);
+  const winner = await latestWinner(user);
   const open = tasks.filter((t) => t.status !== "DONE");
+  const count = (s: "PRESENT" | "ABSENT" | "LEAVE", waiting = false) => attendance.filter((r) => r.status === s && (s !== "LEAVE" || (r.leaveDecision === "PENDING") === waiting)).length;
+  const paidMonths = salary.filter((m) => m.paid).length;
 
   return (
     <main id="main" tabIndex={-1} className="outline-none fade-in mx-auto max-w-3xl space-y-8 p-4 sm:p-8">
       <header className="flex items-start justify-between gap-4">
-        <div><p className="text-xs uppercase tracking-widest text-accent-ink">Al-Hameed Nexus · Employee portal</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">Hello, {user.name}</h1><p className="text-sm text-muted">{emp.code}{emp.position ? ` · ${emp.position}` : ""}</p></div>
-        <div className="flex flex-col items-end gap-2"><SignOutButton /><Link href="/account/security" className="text-xs font-medium text-accent-ink hover:underline">Account security</Link></div>
+        <div className="flex items-center gap-3"><Avatar name={user.name} version={avatarVersion((await avatarDb.user.findUnique({ where: { id: user.id }, select: { avatarPath: true } }))?.avatarPath)} size={56} /><div><p className="text-xs uppercase tracking-widest text-accent-ink">Al-Hameed Nexus · Employee portal</p><h1 className="mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight">Hello, {user.name}{(await avatarDb.user.findUnique({ where: { id: user.id }, select: { verifiedAt: true } }))?.verifiedAt && <VerifiedBadge size={22} />}</h1><p className="text-sm text-muted">{emp.code}{emp.position ? ` · ${emp.position}` : ""}</p></div></div>
+        <div className="flex flex-col items-end gap-2"><SignOutButton /><Link href="/account/security" className="text-xs font-medium text-accent-ink hover:underline">Account security</Link><ThemeSwitcher className="w-44" /></div>
       </header>
+
+      <PortalTabs active={tab} />
+
+      {tab === "chat" && (
+        <div className="space-y-3">
+          <nav aria-label="Chat rooms" className="flex gap-2">
+            <Link href="/portal?tab=chat" aria-current={room !== "admin" ? "page" : undefined} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${room !== "admin" ? "bg-accent-ink text-white" : "border border-line hover:bg-bg-warm"}`}>Team room</Link>
+            <Link href="/portal?tab=chat&room=admin" aria-current={room === "admin" ? "page" : undefined} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${room === "admin" ? "bg-accent-ink text-white" : "border border-line hover:bg-bg-warm"}`}>Talk to admin</Link>
+          </nav>
+          {room === "admin"
+            ? <ChatPanel key="admin" thread={user.id} canModerate={false} title="Talk to the administrator" subtitle="Private: only you and the administrators can read this." />
+            : <ChatPanel key="team" canModerate={false} />}
+        </div>
+      )}
+
+      {tab === "profile" && <PortalProfile user={user} />}
+
+      {tab === "attendance" && (
+        <>
+          <section className="card p-5"><AttendanceDonut title="My attendance, last 60 days" present={count("PRESENT")} absent={count("ABSENT")} leave={count("LEAVE")} waiting={count("LEAVE", true)} /></section>
+          <PortalAttendance today={todayPkt()} rows={attendance} />
+        </>
+      )}
+
+      {tab === "salary" && (
+        <>
+          <section className="card p-5"><SalaryDonut title={`Salary paid, last ${salary.length} months`} paid={paidMonths} total={salary.length} /></section>
+          <PortalSalary months={salary} />
+        </>
+      )}
+
+      {tab === "overview" && (
+        <>
+          {winner && <RecognitionCard winner={winner} />}
 
       {canFinance && <Link href="/portal/finance" className="card block p-4 text-sm font-medium hover:border-accent">Finance entries → record income / expenses (needs admin approval)</Link>}
 
       {notes.rows.length > 0 && <section className="card p-5"><h2 className="mb-2 text-sm font-semibold">Notifications</h2><NotificationList rows={notes.rows.slice(0, 8)} unread={notes.unread} /></section>}
-
-      <PortalAttendance today={todayPkt()} rows={attendance} />
-      <PortalSalary months={salary} />
 
       <section className="card p-5">
         <h2 className="mb-3 text-sm font-semibold">My tasks ({open.length} open)</h2>
@@ -156,6 +204,9 @@ export default async function Portal() {
           </ul>
         )}
       </section>
+        </>
+      )}
+      <ReportFooter />
     </main>
   );
 }

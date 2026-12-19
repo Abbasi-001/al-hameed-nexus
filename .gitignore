@@ -23,3 +23,6 @@ tsconfig.tsbuildinfo
 e2e/.auth/
 e2e/.results/
 playwright-report/
+
+# local notes holding setup keys: never commit
+/key.txt

@@ -6,6 +6,7 @@ import { ServerStatus } from "@/components/server-status";
 import { currentUser } from "@/server/http";
 import { can } from "@/lib/rbac";
 import { getCompany } from "@/server/company";
+import { avatarVersion } from "@/components/avatar";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +14,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await currentUser();
   if (!user) redirect("/login");
   if (!can(user.role, "dashboard.view")) redirect("/portal"); // enforced on the server, not by hiding buttons
+  const me = await db.user.findUnique({ where: { id: user.id }, select: { avatarPath: true } });
   const pending = can(user.role, "employees.manage") ? await db.user.count({ where: { role: "EMPLOYEE", status: "PENDING_APPROVAL" } }) : 0;
   return (
     <>
       <ServerStatus />
       <div className="flex max-md:flex-col">
-        <Sidebar name={user.name} hasLogo={Boolean((await getCompany())?.logoPath)} />
+        <Sidebar name={user.name} hasLogo={Boolean((await getCompany())?.logoPath)} avatar={avatarVersion(me?.avatarPath)} />
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-5 pb-12 outline-none sm:p-8">
           {pending > 0 && (
             <Link href="/dashboard/approvals" className="mb-5 block rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm text-accent-ink">

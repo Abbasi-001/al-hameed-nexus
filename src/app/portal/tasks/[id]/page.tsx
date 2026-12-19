@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/http";
 import { taskDetail } from "@/server/task-workflow";
 import { TaskDetailView } from "@/components/task-detail-view";
+import { ReportFooter } from "@/components/report-footer";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export default async function PortalTaskPage({ params }: { params: Promise<{ id:
     <main className="mx-auto max-w-3xl space-y-4 p-5 sm:p-8">
       <Link href="/portal" className="text-sm text-muted hover:text-ink">← My dashboard</Link>
       <TaskDetailView t={t} isAdmin={false} />
+      <ReportFooter />
     </main>
   );
 }

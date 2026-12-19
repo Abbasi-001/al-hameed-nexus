@@ -1,6 +1,6 @@
 import { Download } from "lucide-react";
 import { requireUser } from "@/server/http";
-import { ageHours, backupDir, backupKeep, listBackups } from "@/server/backup-admin";
+import { ageHours, backupKeep, backupLocation, cloudBackups, listBackups } from "@/server/backup-admin";
 import { BackupNowButton, VerifyBackupButton } from "@/components/backup-actions";
 import { Empty } from "@/components/ui";
 
@@ -25,7 +25,7 @@ export default async function BackupsPage() {
 
       <section className="card space-y-3 p-5">
         <BackupNowButton />
-        <p className="text-xs text-muted">Folder: <code>{backupDir()}</code> · the newest {backupKeep()} backups are kept. Keep a second copy on another disk or machine; a backup on the same disk does not protect against disk failure or theft.</p>
+        <p className="text-xs text-muted">Kept in: <code>{backupLocation()}</code> · the newest {backupKeep()} backups are kept. {cloudBackups() ? "Download a copy now and then and keep it on your own computer or a USB drive." : "Keep a second copy on another disk or machine; a backup on the same disk does not protect against disk failure or theft."}</p>
       </section>
 
       <section className="card overflow-x-auto">

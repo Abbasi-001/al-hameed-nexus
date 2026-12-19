@@ -63,7 +63,8 @@ export async function clientInfo() {
   const h = await headers();
   return {
     // X-Forwarded-For is client-controlled; honour it only when a trusted reverse proxy is configured.
-    ip: process.env.NEXUS_TRUST_PROXY === "true" ? (h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local") : "local",
+    // Behind a reverse proxy, or in office-network (-Lan) mode where Next.js fills x-forwarded-for with the real socket address, each computer gets its own rate-limit key. Otherwise everyone would share one key ("local") and a handful of employees would lock each other out.
+    ip: process.env.NEXUS_TRUST_PROXY === "true" || process.env.NEXUS_LAN === "true" ? (h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local") : "local",
     userAgent: h.get("user-agent"),
     correlationId: h.get("x-request-id") ?? randomUUID(),
   };

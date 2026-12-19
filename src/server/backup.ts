@@ -84,7 +84,7 @@ function record(name: string, data: Buffer): Buffer[] {
 
 export interface BackupResult { file: string; name: string; bytes: number; sha256: string; manifest: Manifest }
 
-export async function createBackup(o: { client: PrismaClient; outDir: string; storageDir?: string; appVersion?: string; now?: Date; keep?: number }): Promise<BackupResult> {
+export async function createBackup(o: { client: PrismaClient; outDir: string; storageDir?: string; appVersion?: string; now?: Date; keep?: number; extraFiles?: () => AsyncGenerator<{ rel: string; bytes: Buffer }> }): Promise<BackupResult> {
   const storageDir = path.resolve(o.storageDir ?? storageRoot());
   const outDir = path.resolve(o.outDir);
   if (outDir === storageDir || outDir.startsWith(storageDir + path.sep)) throw new BackupError("The backup folder must be OUTSIDE the file storage folder");
@@ -114,6 +114,7 @@ export async function createBackup(o: { client: PrismaClient; outDir: string; st
     };
     for (const t of tables) yield* emit(`database/${t}.json`, Buffer.from(snap.data[t] ?? "[]", "utf8"));
     for await (const f of walk(storageDir)) yield* emit(`files/${f.rel}`, await fs.readFile(f.abs));
+    if (o.extraFiles) for await (const f of o.extraFiles()) yield* emit(`files/${f.rel}`, f.bytes);
     const manifest: Manifest = { format: 1, createdAt: (o.now ?? new Date()).toISOString(), appVersion: o.appVersion ?? "unknown", migrations: snap.migrations, tables: snap.counts, entries: { ...entries } };
     yield* record("manifest.json", Buffer.from(JSON.stringify(manifest, null, 2), "utf8"));
   }

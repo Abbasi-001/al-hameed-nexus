@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -13,6 +14,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         </div>
         <div className="card glass p-6 sm:p-8">{children}</div>
         <p className="mt-6 text-center text-xs text-muted">Intelligent Construction Management</p>
+        <div className="mt-3 flex justify-center"><ThemeSwitcher className="w-48" /></div>
       </div>
     </main>
   );

@@ -1,20 +1,55 @@
-"use client";
+/**
+ * Revenue vs expenses per month as plain SVG bars: no chart library and no browser script, so the dashboard stays light.
+ * The numbers are also listed under the chart, so nothing depends on seeing colours.
+ */
+export interface CashflowPoint { month: string; income: number; expense: number }
 
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+const W = 640;
+const H = 256;
+const PAD = { l: 56, r: 8, t: 12, b: 28 };
 
-export function CashflowChart({ data }: { data: { month: string; income: number; expense: number }[] }) {
+function niceMax(v: number): number {
+  if (v <= 0) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+const short = (v: number) => (v >= 1_000_000 ? `${Math.round(v / 100_000) / 10}M` : v >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v)));
+const pkr = new Intl.NumberFormat("en-PK", { maximumFractionDigits: 0 });
+
+export function CashflowChart({ data }: { data: CashflowPoint[] }) {
+  const max = niceMax(Math.max(0, ...data.flatMap((d) => [d.income, d.expense])));
+  const plotW = W - PAD.l - PAD.r;
+  const plotH = H - PAD.t - PAD.b;
+  const slot = plotW / Math.max(1, data.length);
+  const bar = Math.max(4, Math.min(28, slot / 3));
+  const y = (v: number) => PAD.t + plotH - (Math.max(0, v) / max) * plotH;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  const summary = `Revenue and expenses by month: ${data.map((d) => `${d.month} revenue ${pkr.format(d.income)}, expenses ${pkr.format(d.expense)}`).join("; ")}`;
   return (
-    <div className="h-64 w-full">
-      <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke="#e8e6e2" />
-          <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: "#7b8089", fontSize: 12 }} />
-          <YAxis tickLine={false} axisLine={false} width={64} tick={{ fill: "#7b8089", fontSize: 12 }} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
-          <Tooltip cursor={{ fill: "#faf8f5" }} contentStyle={{ borderRadius: 12, border: "1px solid #e8e6e2", boxShadow: "none" }} />
-          <Bar dataKey="income" name="Revenue" fill="#f06422" radius={[6, 6, 0, 0]} />
-          <Bar dataKey="expense" name="Expenses" fill="#c9ccd1" radius={[6, 6, 0, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <figure className="w-full" data-testid="cashflow-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-64 w-full" role="img" aria-label={summary} preserveAspectRatio="none">
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
+            <text x={PAD.l - 8} y={y(t) + 4} textAnchor="end" fontSize="12" fill="var(--color-muted)">{short(t)}</text>
+          </g>
+        ))}
+        {data.map((d, i) => {
+          const cx = PAD.l + slot * i + slot / 2;
+          return (
+            <g key={d.month}>
+              <rect x={cx - bar - 2} y={y(d.income)} width={bar} height={Math.max(0, PAD.t + plotH - y(d.income))} rx="4" fill="var(--color-accent)"><title>{`${d.month} revenue: PKR ${pkr.format(d.income)}`}</title></rect>
+              <rect x={cx + 2} y={y(d.expense)} width={bar} height={Math.max(0, PAD.t + plotH - y(d.expense))} rx="4" fill="var(--color-muted)" opacity="0.55"><title>{`${d.month} expenses: PKR ${pkr.format(d.expense)}`}</title></rect>
+              <text x={cx} y={H - 8} textAnchor="middle" fontSize="12" fill="var(--color-muted)">{d.month}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <figcaption className="mt-2 flex gap-4 text-xs text-muted">
+        <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-accent" aria-hidden /> Revenue</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-muted opacity-60" aria-hidden /> Expenses</span>
+      </figcaption>
+    </figure>
   );
 }

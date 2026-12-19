@@ -48,3 +48,18 @@ export function monthBounds(month: string): { from: Date; to: Date } {
 export function dayToDate(day: string): Date {
   return new Date(`${day}T00:00:00.000Z`);
 }
+
+const TIME_FMT = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** "09:05" in office (Pakistan) time, or an em dash when there is no time. */
+export function timePkt(d: Date | null | undefined): string {
+  if (!d) return "—";
+  return TIME_FMT.format(d).replace(/^24:/, "00:");
+}
+
+/** "8h 25m" between check-in and check-out, or null when either is missing or the order is impossible. */
+export function workedText(from: Date | null | undefined, to: Date | null | undefined): string | null {
+  if (!from || !to || to.getTime() < from.getTime()) return null;
+  const mins = Math.round((to.getTime() - from.getTime()) / 60_000);
+  return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
+}

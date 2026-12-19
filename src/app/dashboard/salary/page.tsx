@@ -3,6 +3,7 @@ import { listSalary, monthLabel } from "@/server/salary";
 import { recentMonths, MONTH_RE } from "@/lib/datetime";
 import { SalaryToggle } from "@/components/salary-toggle";
 import { Empty } from "@/components/ui";
+import { SalaryDonut } from "@/components/donut-chart";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,10 @@ export default async function SalaryPage({ searchParams }: { searchParams: Promi
         <button type="submit" className="h-10 rounded-xl bg-accent px-4 text-sm font-medium text-white">Show</button>
         <p className="ml-auto text-sm text-muted">{paidCount} of {rows.length} paid</p>
       </form>
+
+      <section className="card p-5" aria-label="Salary chart">
+        <SalaryDonut title={`${monthLabel(month)}, all employees`} paid={paidCount} total={rows.length} />
+      </section>
 
       <section className="card" aria-label={`Salary for ${monthLabel(month)}`}>
         {rows.length === 0 ? <div className="p-4"><Empty title="No active employees yet" /></div> : (

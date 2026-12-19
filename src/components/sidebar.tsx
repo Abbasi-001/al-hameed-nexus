@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Avatar } from "@/components/avatar";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BadgeCheck, Briefcase, Database, HardHat, LayoutDashboard, LogOut, Users, ContactRound, Wallet, ListChecks, ClipboardList, FolderOpen, ArchiveRestore, Sparkles, Menu, X, ScrollText, Bell, Target, FileText, Boxes, Radio, Bot, Crosshair, CalendarCheck, Banknote } from "lucide-react";
+import { BadgeCheck, Briefcase, Database, HardHat, LayoutDashboard, LogOut, Users, ContactRound, Wallet, ListChecks, ClipboardList, FolderOpen, ArchiveRestore, Sparkles, Menu, X, ScrollText, Bell, Target, FileText, Boxes, Radio, Bot, Crosshair, CalendarCheck, Banknote, TrendingUp, MessagesSquare, Wrench } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const NAV = [
@@ -19,6 +21,9 @@ const NAV = [
   { href: "/dashboard/employees", label: "Employees", icon: Briefcase },
   { href: "/dashboard/attendance", label: "Attendance", icon: CalendarCheck },
   { href: "/dashboard/salary", label: "Salary", icon: Banknote },
+  { href: "/dashboard/progress", label: "Progress & awards", icon: TrendingUp },
+  { href: "/dashboard/chat", label: "Team chat", icon: MessagesSquare },
+  { href: "/dashboard/changes", label: "Changes & reports", icon: Wrench },
   { href: "/dashboard/documents", label: "Documents", icon: FolderOpen },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
   { href: "/dashboard/tasks", label: "Tasks", icon: ListChecks },
@@ -48,7 +53,7 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
   );
 }
 
-export function Sidebar({ name, hasLogo }: { name: string; hasLogo: boolean }) {
+export function Sidebar({ name, hasLogo, avatar }: { name: string; hasLogo: boolean; avatar: string | null }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -77,7 +82,8 @@ export function Sidebar({ name, hasLogo }: { name: string; hasLogo: boolean }) {
           <div id="mobile-nav" className="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-line bg-white p-3">
             <nav aria-label="Main" className="flex flex-col gap-1"><NavLinks path={path} onNavigate={() => setOpen(false)} /></nav>
             <div className="mt-3 border-t border-line pt-3">
-              <p className="truncate px-2 text-sm font-medium">{name}</p>
+              <ThemeSwitcher className="px-2 pb-2" />
+              <Link href="/account/security" className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-bg-warm" title="Account and profile picture"><Avatar name={name} version={avatar} size={32} /><span className="truncate text-sm font-medium">{name}</span></Link>
               <button onClick={signOut} className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2.5 text-sm text-muted hover:bg-bg-warm hover:text-ink"><LogOut size={16} /> Sign out</button>
             </div>
           </div>
@@ -90,7 +96,8 @@ export function Sidebar({ name, hasLogo }: { name: string; hasLogo: boolean }) {
         <p className="px-2 pb-2 text-sm font-semibold tracking-[0.18em] text-accent-ink">Al-Hameed Nexus</p>
         <nav aria-label="Main" className="mt-2 flex flex-1 flex-col gap-1 overflow-y-auto"><NavLinks path={path} /></nav>
         <div className="border-t border-line pt-3">
-          <p className="truncate px-2 text-sm font-medium">{name}</p>
+          <ThemeSwitcher className="px-2 pb-2" />
+          <Link href="/account/security" className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-bg-warm" title="Account and profile picture"><Avatar name={name} version={avatar} size={32} /><span className="truncate text-sm font-medium">{name}</span></Link>
           <button onClick={signOut} className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-sm text-muted hover:bg-bg-warm hover:text-ink">
             <LogOut size={16} /> Sign out
           </button>

@@ -37,6 +37,15 @@ export const PERMISSIONS = [
   "attendance.manage",
   "salary.manage",
   "salary.view.own",
+  "recognition.manage",
+  "progress.view",
+  "verification.request.own",
+  "verification.manage",
+  "chat.use",
+  "chat.moderate",
+  "feedback.submit.own",
+  "feedback.manage",
+  "profile.edit.own",
 ] as const;
 
 /**
@@ -53,8 +62,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 const MATRIX: Record<Role, readonly Permission[]> = {
   SUPER_ADMIN: PERMISSIONS,
   // Employees never get projects.view (it exposes contract value, budget and profit). They see only their own assigned tasks.
-  EMPLOYEE: ["tasks.view.own", "worksheets.submit.own", "portal.view.own", "site.post.own", "attendance.mark.own", "salary.view.own"],
-  CLIENT: ["portal.view.own"],
+  EMPLOYEE: ["tasks.view.own", "worksheets.submit.own", "portal.view.own", "site.post.own", "attendance.mark.own", "salary.view.own", "verification.request.own", "chat.use", "feedback.submit.own", "profile.edit.own"],
+  CLIENT: ["portal.view.own", "verification.request.own"],
 };
 
 export function can(role: Role, permission: Permission, extra: readonly Permission[] = []): boolean {

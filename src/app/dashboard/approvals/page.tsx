@@ -2,12 +2,14 @@ import { requireUser } from "@/server/http";
 import { markNotificationsRead, pendingRegistrations, unreadNotifications } from "@/server/registrations";
 import { ActionButton } from "@/components/action-button";
 import { pendingLeaves } from "@/server/attendance";
+import { pendingVerifications } from "@/server/verification";
+import { VerifiedBadge } from "@/components/verified-badge";
 
 export const dynamic = "force-dynamic";
 
 export default async function ApprovalsPage() {
   const user = await requireUser("employees.manage");
-  const [rows, notes, leaves] = await Promise.all([pendingRegistrations(user), unreadNotifications(user), pendingLeaves(user)]);
+  const [rows, notes, leaves, ticks] = await Promise.all([pendingRegistrations(user), unreadNotifications(user), pendingLeaves(user), pendingVerifications(user)]);
   if (notes.length) await markNotificationsRead(user);
   return (
     <div className="fade-in mx-auto max-w-4xl space-y-6">
@@ -41,7 +43,32 @@ export default async function ApprovalsPage() {
             ))}
           </ul>
         )}
-      </section>      <section className="card overflow-x-auto">
+      </section>
+
+      <section className="card p-5" aria-labelledby="tick-h">
+        <h2 id="tick-h" className="mb-1 flex items-center gap-2 text-sm font-semibold"><VerifiedBadge /> Blue tick requests ({ticks.length})</h2>
+        <p className="mb-3 text-xs text-muted">Each person pays Rs 1,000 (lifetime) to you on WhatsApp. Approve only after the payment has reached you.</p>
+        {ticks.length === 0 ? (
+          <p className="text-sm text-muted">No blue tick requests are waiting.</p>
+        ) : (
+          <ul className="divide-y divide-line text-sm" data-testid="tick-requests">
+            {ticks.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{t.user.name} <span className="text-xs font-normal text-muted">@{t.user.username} · {t.user.role === "CLIENT" ? "client" : "employee"}</span></p>
+                  <p className="text-xs text-muted">Asked on {t.createdAt.toISOString().slice(0, 10)}</p>
+                </div>
+                <div className="flex gap-2">
+                  <ActionButton variant="primary" endpoint={`/api/verification/${t.id}`} body={{ decision: "APPROVE" }} confirm={`Approve the blue tick for ${t.user.name}? Did the Rs 1,000 payment reach you?`}>Approve tick</ActionButton>
+                  <ActionButton endpoint={`/api/verification/${t.id}`} body={{ decision: "REJECT" }} confirm={`Reject the blue tick request from ${t.user.name}?`}>Reject</ActionButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card overflow-x-auto">
         {rows.length === 0 ? (
           <p className="p-6 text-sm text-muted">No registrations are waiting.</p>
         ) : (

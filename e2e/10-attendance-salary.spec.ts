@@ -8,11 +8,25 @@ const monthNow = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karach
 test("an employee marks Present, then asks for leave with a reason; the admin rejects it and the day becomes Absent", async ({ browser }) => {
   const e = await browser.newContext({ storageState: STATE_FILE_STAFF });
   const page = await e.newPage();
-  await page.goto("/portal");
+  await page.goto("/portal?tab=attendance");
   await expect(page.getByRole("heading", { name: "My attendance" })).toBeVisible();
   await expect(page.getByTestId("attendance-today")).toContainText("not marked yet");
   await page.getByRole("button", { name: "Present", exact: true }).click();
   await expect(page.getByTestId("attendance-today")).toContainText("Present");
+
+  // Present is also the check-in: the time is saved, then Check out saves the leaving time.
+  await expect(page.getByTestId("attendance-times")).toContainText(/In \d{2}:\d{2} · Out not yet/);
+  await page.getByRole("button", { name: "Check out" }).click();
+  await expect(page.getByTestId("attendance-times")).toContainText(/In \d{2}:\d{2} · Out \d{2}:\d{2}/);
+  await expect(page.getByRole("button", { name: "Check out" })).toHaveCount(0);
+  {
+    const a0 = await browser.newContext({ storageState: STATE_FILE });
+    const adminPage = await a0.newPage();
+    await adminPage.goto("/dashboard/attendance");
+    const today = adminPage.getByTestId("today-board").getByRole("row", { name: new RegExp(STAFF.name) });
+    await expect(today).toContainText(/\d{2}:\d{2}.*\d{2}:\d{2}/);
+    await a0.close();
+  }
 
   // Leave must carry a reason: the browser refuses an empty one before anything is sent.
   await page.getByRole("button", { name: "Request leave" }).click();
@@ -35,6 +49,7 @@ test("an employee marks Present, then asks for leave with a reason; the admin re
   await expect(page.getByTestId("attendance-today")).toContainText("Absent (leave not approved)");
   await expect(page.getByText("An administrator has already decided today")).toBeVisible();
   await expect(page.getByRole("button", { name: "Present", exact: true })).toHaveCount(0);
+  await page.goto("/portal"); // notifications live on the Overview tab
   await expect(page.getByText(/was not approved/).first()).toBeVisible(); // the notification
   await e.close();
 });
@@ -46,11 +61,11 @@ test("the admin sees the month, corrects the day with a reason, and approved lea
   await expect(p.getByRole("heading", { name: "Attendance" })).toBeVisible();
   const row = p.getByRole("row", { name: new RegExp(STAFF.name) }).first();
   await expect(row).toBeVisible();
-  await expect(p.getByRole("cell", { name: "Absent (leave not approved)" })).toBeVisible();
+  await expect(p.getByRole("region", { name: "Day by day" }).getByRole("cell", { name: "Absent (leave not approved)" })).toBeVisible();
 
   await p.locator("select[name=status]").first().selectOption("ABSENT");
   await p.getByRole("button", { name: "Show" }).click();
-  await expect(p.getByRole("cell", { name: "Absent (leave not approved)" })).toBeVisible();
+  await expect(p.getByRole("region", { name: "Day by day" }).getByRole("cell", { name: "Absent (leave not approved)" })).toBeVisible();
 
   const csv = await a.request.get(`/api/attendance/export?month=${monthNow()}`);
   expect(csv.status()).toBe(200);
@@ -65,12 +80,12 @@ test("the admin sees the month, corrects the day with a reason, and approved lea
   await form.getByRole("button", { name: "Save correction" }).click();
   await expect(form.getByRole("status")).toContainText("Saved");
   await p.goto("/dashboard/attendance"); // the earlier "Absent" filter is cleared
-  await expect(p.getByRole("cell", { name: "Leave (approved)" }).first()).toBeVisible();
+  await expect(p.getByRole("region", { name: "Day by day" }).getByRole("cell", { name: "Leave (approved)" }).first()).toBeVisible();
   await a.close();
 
   const e = await browser.newContext({ storageState: STATE_FILE_STAFF });
   const page = await e.newPage();
-  await page.goto("/portal");
+  await page.goto("/portal?tab=attendance");
   await expect(page.getByTestId("attendance-today")).toContainText("Leave (approved)");
   await expect(page.getByText(/corrected: E2E gate register/)).toBeVisible();
   await e.close();
@@ -107,22 +122,23 @@ test("the admin ticks salary paid, the employee is told and sees Paid; unticking
 
   const e = await browser.newContext({ storageState: STATE_FILE_STAFF });
   const page = await e.newPage();
-  await page.goto("/portal");
+  await page.goto("/portal?tab=salary");
   await expect(page.getByRole("heading", { name: "My salary" })).toBeVisible();
   await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
+  await page.goto("/portal"); // notifications live on the Overview tab
   await expect(page.getByText(/Your salary for .* has been paid/).first()).toBeVisible();
   await expect(page.getByText(/PKR|Rs\.?\s?\d/)).toHaveCount(0); // no amounts anywhere
 
   // remove the tick: a reason is required, an empty prompt is refused
   p.once("dialog", (d) => void d.accept(""));
-  await box.uncheck();
+  await box.click(); // a plain click: the tick follows the server, so uncheck() would insist on an instant change
   await expect(p.getByRole("listitem").filter({ hasText: STAFF.name }).getByRole("alert")).toContainText(/why/i);
   await p.reload();
   await expect(p.getByRole("checkbox", { name: `Salary paid for ${STAFF.name}` })).toBeChecked();
   p.once("dialog", (d) => void d.accept("E2E ticked by mistake"));
-  await p.getByRole("checkbox", { name: `Salary paid for ${STAFF.name}` }).uncheck();
+  await p.getByRole("checkbox", { name: `Salary paid for ${STAFF.name}` }).click();
   await expect(p.getByRole("checkbox", { name: `Salary paid for ${STAFF.name}` })).not.toBeChecked();
-  await page.reload();
+  await page.goto("/portal?tab=salary");
   await expect(page.getByText("Not yet paid").first()).toBeVisible();
   await a.close();
   await e.close();
@@ -131,7 +147,7 @@ test("the admin ticks salary paid, the employee is told and sees Paid; unticking
 test("the employee portal fits a phone screen", async ({ browser }) => {
   const e = await browser.newContext({ storageState: STATE_FILE_STAFF, viewport: { width: 375, height: 812 } });
   const page = await e.newPage();
-  await page.goto("/portal");
+  await page.goto("/portal?tab=attendance");
   await expect(page.getByRole("heading", { name: "My attendance" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);

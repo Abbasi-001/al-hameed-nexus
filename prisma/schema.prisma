@@ -119,16 +119,27 @@ model User {
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
-  sessions          Session[]
-  invitations       Invitation[]     @relation("InvitedBy")
-  clientOf          Client?          @relation("ClientUser")
-  grants            UserPermission[]
-  employeeOf        Employee?        @relation("EmployeeUser")
-  siteUpdates       SiteUpdate[]
-  attendance        Attendance[]     @relation("AttendanceEmployee")
-  attendanceDecided Attendance[]     @relation("AttendanceDecider")
-  salaryPayments    SalaryPayment[]  @relation("SalaryEmployee")
-  salaryActions     SalaryPayment[]  @relation("SalaryPaidBy")
+  sessions             Session[]
+  invitations          Invitation[]          @relation("InvitedBy")
+  clientOf             Client?               @relation("ClientUser")
+  grants               UserPermission[]
+  employeeOf           Employee?             @relation("EmployeeUser")
+  /// Set when an administrator approved the paid blue verified tick (lifetime).
+  verifiedAt           DateTime?
+  feedbackReports      FeedbackReport[]      @relation("FeedbackAuthor")
+  feedbackHandled      FeedbackReport[]      @relation("FeedbackHandler")
+  chatMessages         ChatMessage[]         @relation("ChatAuthor")
+  chatDeleted          ChatMessage[]         @relation("ChatDeleter")
+  chatThread           ChatMessage[]         @relation("ChatThread")
+  verificationRequests VerificationRequest[] @relation("VerificationRequester")
+  verificationsDecided VerificationRequest[] @relation("VerificationDecider")
+  recognised           EmployeeOfMonth[]     @relation("RecognisedEmployee")
+  recognitionsMade     EmployeeOfMonth[]     @relation("RecognitionChooser")
+  siteUpdates          SiteUpdate[]
+  attendance           Attendance[]          @relation("AttendanceEmployee")
+  attendanceDecided    Attendance[]          @relation("AttendanceDecider")
+  salaryPayments       SalaryPayment[]       @relation("SalaryEmployee")
+  salaryActions        SalaryPayment[]       @relation("SalaryPaidBy")
 
   @@index([role, status])
 }
@@ -842,6 +853,9 @@ model Attendance {
   decidedAt        DateTime?
   /// Set when an administrator corrected the day; the employee can no longer change it.
   correctionReason String?
+  /// When the employee pressed Present (check-in) and Check out. Real instants; shown in office (Pakistan) time.
+  checkInAt        DateTime?
+  checkOutAt       DateTime?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -866,4 +880,100 @@ model SalaryPayment {
 
   @@unique([userId, month])
   @@index([month])
+}
+
+/// Employee of the Month: one winner per month, chosen by an administrator and shown to every employee. Changing the pick replaces the row (audited).
+model EmployeeOfMonth {
+  id         String   @id @default(cuid())
+  /// "YYYY-MM" (DB CHECK).
+  month      String   @unique
+  userId     String
+  user       User     @relation("RecognisedEmployee", fields: [userId], references: [id], onDelete: Restrict)
+  note       String?
+  chosenById String
+  chosenBy   User     @relation("RecognitionChooser", fields: [chosenById], references: [id], onDelete: Restrict)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A user's request for the paid blue verified tick. Payment happens outside the app (WhatsApp); an administrator approves after receiving it. At most one PENDING request per user (partial unique index).
+model VerificationRequest {
+  id          String             @id @default(cuid())
+  userId      String
+  user        User               @relation("VerificationRequester", fields: [userId], references: [id], onDelete: Restrict)
+  status      VerificationStatus @default(PENDING)
+  decidedById String?
+  decidedBy   User?              @relation("VerificationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedAt   DateTime?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+/// One message in the company-wide team chat (text and/or one attached file). Deleting blanks the text, removes the file and keeps the row.
+model ChatMessage {
+  id          String    @id @default(cuid())
+  authorId    String
+  author      User      @relation("ChatAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  /// Up to 2000 characters (DB CHECK); empty only when a file is attached or the message was deleted.
+  body        String
+  filePath    String?
+  fileName    String?
+  fileMime    String?
+  fileSize    Int?
+  deletedAt   DateTime?
+  deletedById String?
+  deletedBy   User?     @relation("ChatDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
+  /// null = the company-wide team room. Set = the private conversation between this employee and the administrators.
+  threadUserId String?
+  threadUser   User?    @relation("ChatThread", fields: [threadUserId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([threadUserId, createdAt])
+}
+
+enum FeedbackKind {
+  BUG
+  CHANGE
+}
+
+enum FeedbackStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  DECLINED
+}
+
+/// An employee's report about the app: something broken (BUG) or something they would like changed (CHANGE). Administrators work through them in the Changes tab.
+model FeedbackReport {
+  id          String         @id @default(cuid())
+  authorId    String
+  author      User           @relation("FeedbackAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  kind        FeedbackKind
+  /// 5 to 2000 characters (DB CHECK).
+  message     String
+  /// The page the employee was on (path only, no query string).
+  page        String?
+  status      FeedbackStatus @default(OPEN)
+  /// Short reply from the administrator; the author sees it.
+  adminNote   String?
+  handledById String?
+  handledBy   User?          @relation("FeedbackHandler", fields: [handledById], references: [id], onDelete: Restrict)
+  handledAt   DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([status, createdAt])
+  @@index([authorId, createdAt])
 }

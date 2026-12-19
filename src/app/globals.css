@@ -12,6 +12,7 @@
   --color-accent-ink: #b8430c;
   --color-ok: #2f855a;
   --color-danger: #c0392b;
+  --color-warn: #b7791f;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius-card: 16px;
   --shadow-card: 0 1px 2px rgb(35 38 43 / 0.04), 0 4px 16px rgb(35 38 43 / 0.04);
@@ -27,3 +28,71 @@ body { min-height: 100dvh; }
 .fade-in { animation: fade-in 0.25s ease-out both; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
+
+/* ---- Themes (chosen with the Theme picker; stored in a cookie and rendered server-side as <html data-theme>) ---- */
+html[data-theme="ocean"] { --color-bg-warm: #f2f6fb; --color-line: #dce5ef; --color-accent: #1f7ae0; --color-accent-soft: #e6f0fc; --color-accent-ink: #15509a; }
+/* The four themes below also change the text colours, not only the accent. */
+html[data-theme="royal"] { --color-bg: #fdfbff; --color-bg-warm: #f5f0fc; --color-ink: #2a1f3d; --color-muted: #66597c; --color-line: #e6ddf3; --color-accent: #7c3aed; --color-accent-soft: #efe6fd; --color-accent-ink: #5b21b6; }
+html[data-theme="sunset"] { --color-bg: #fffbf7; --color-bg-warm: #fff1e6; --color-ink: #3a2418; --color-muted: #77584a; --color-line: #f4dcc9; --color-accent: #e8590c; --color-accent-soft: #ffe8d6; --color-accent-ink: #a8400a; }
+html[data-theme="rose"] { --color-bg: #fffbfd; --color-bg-warm: #fdf0f4; --color-ink: #3b1a28; --color-muted: #7a5163; --color-line: #f3d6e1; --color-accent: #db2777; --color-accent-soft: #fce7f0; --color-accent-ink: #9d174d; }
+html[data-theme="forest"] { --color-bg-warm: #f3f8f4; --color-line: #dde8e0; --color-accent: #2f9461; --color-accent-soft: #e4f4ea; --color-accent-ink: #1d6b43; }
+
+@media screen {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --color-bg: #1c2025; --color-bg-warm: #13161a; --color-ink: #e9ecef; --color-muted: #9aa4af; --color-line: #2f353c;
+    --color-accent-soft: #3a2418; --color-ok: #5ccf93; --color-danger: #ff8478; --color-warn: #fbbf24;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3);
+  }
+  /* Colours written directly in components (not through the tokens above) */
+  html[data-theme="dark"] .glass { background: rgb(28 32 37 / 0.8); }
+  html[data-theme="dark"] .bg-white { background-color: var(--color-bg); }
+  html[data-theme="dark"] .bg-amber-50 { background-color: rgb(245 158 11 / 0.16); }
+  html[data-theme="dark"] .bg-green-50 { background-color: rgb(47 133 90 / 0.22); }
+  html[data-theme="dark"] .bg-red-50 { background-color: rgb(192 57 43 / 0.22); }
+  html[data-theme="dark"] .text-amber-700, html[data-theme="dark"] .text-amber-800 { color: #fbbf24; }
+  html[data-theme="dark"] .text-accent-ink { color: #ff9a6a; }
+  /* The official logo has dark lettering: give it a light plate on the dark theme */
+  html[data-theme="dark"] img[src$="/brand/logo.png"], html[data-theme="dark"] img[src$="/api/company/logo"] { background: #fff; border-radius: 10px; padding: 4px 8px; }
+}
+
+/* ---- Team chat themes (chosen in the chat header; independent of the app theme) ---- */
+.chat {
+  --chat-bg: var(--color-bg-warm); --chat-bar: var(--color-bg); --chat-ink: var(--color-ink); --chat-line: var(--color-line);
+  --chat-mine-bg: var(--color-accent-ink); --chat-mine-ink: #fff; --chat-theirs-bg: var(--color-bg); --chat-theirs-ink: var(--color-ink);
+  background: var(--chat-bg); color: var(--chat-ink); border-color: var(--chat-line);
+}
+.chat[data-chat-theme="ocean"] { --chat-bg: #eaf3fc; --chat-bar: #d9e8f8; --chat-ink: #1c2b3a; --chat-line: #c3d9ef; --chat-mine-bg: #1b5fb4; --chat-theirs-bg: #ffffff; --chat-theirs-ink: #1c2b3a; }
+.chat[data-chat-theme="forest"] { --chat-bg: #eaf5ee; --chat-bar: #d8ece0; --chat-ink: #1d2d24; --chat-line: #c2dccb; --chat-mine-bg: #1f7a4d; --chat-theirs-bg: #ffffff; --chat-theirs-ink: #1d2d24; }
+.chat[data-chat-theme="sunset"] { --chat-bg: #fff1e6; --chat-bar: #fde2cc; --chat-ink: #3a2418; --chat-line: #f4d2b8; --chat-mine-bg: #c2410c; --chat-theirs-bg: #ffffff; --chat-theirs-ink: #3a2418; }
+.chat[data-chat-theme="rose"] { --chat-bg: #fdeef3; --chat-bar: #fadbe6; --chat-ink: #3b1a28; --chat-line: #f3c6d6; --chat-mine-bg: #be185d; --chat-theirs-bg: #ffffff; --chat-theirs-ink: #3b1a28; }
+.chat[data-chat-theme="midnight"] { --chat-bg: #10151c; --chat-bar: #171e28; --chat-ink: #e6ebf2; --chat-line: #2b3440; --chat-mine-bg: #2563eb; --chat-theirs-bg: #222c3a; --chat-theirs-ink: #e6ebf2; }
+.chat .chat-bar { background: var(--chat-bar); border-color: var(--chat-line); }
+.chat .chat-body { background: var(--chat-bg); }
+.chat .chat-mine { background: var(--chat-mine-bg); color: var(--chat-mine-ink); border-bottom-right-radius: 6px; }
+.chat .chat-theirs { background: var(--chat-theirs-bg); color: var(--chat-theirs-ink); border: 1px solid var(--chat-line); border-bottom-left-radius: 6px; }
+.chat .chat-send { background: var(--chat-mine-bg); color: var(--chat-mine-ink); }
+
+/* ---- Midnight: a dark blue theme with light text and cyan accents ---- */
+@media screen {
+  html[data-theme="midnight"] {
+    color-scheme: dark;
+    --color-bg: #151d2e; --color-bg-warm: #0d1322; --color-ink: #e3e9f5; --color-muted: #97a5c0; --color-line: #27334b;
+    --color-accent: #22b8d6; --color-accent-soft: #123747; --color-accent-ink: #0e7490;
+    --color-ok: #5ccf93; --color-danger: #ff8478; --color-warn: #fbbf24;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.45), 0 4px 16px rgb(0 0 0 / 0.35);
+  }
+  html[data-theme="midnight"] .glass { background: rgb(21 29 46 / 0.82); }
+  html[data-theme="midnight"] .bg-white { background-color: var(--color-bg); }
+  html[data-theme="midnight"] .bg-amber-50 { background-color: rgb(245 158 11 / 0.16); }
+  html[data-theme="midnight"] .bg-green-50 { background-color: rgb(47 133 90 / 0.22); }
+  html[data-theme="midnight"] .bg-red-50 { background-color: rgb(192 57 43 / 0.22); }
+  html[data-theme="midnight"] .text-amber-700, html[data-theme="midnight"] .text-amber-800 { color: #fbbf24; }
+  html[data-theme="midnight"] .text-accent-ink { color: #67e8f9; }
+  html[data-theme="midnight"] img[src$="/brand/logo.png"], html[data-theme="midnight"] img[src$="/api/company/logo"] { background: #fff; border-radius: 10px; padding: 4px 8px; }
+}
+
+/* Startup logo reveal: the company name fades in under the glass logo. */
+@keyframes splash-title-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.splash-title { opacity: 0; animation: splash-title-in 0.7s ease 2.6s forwards; }
+@media (prefers-reduced-motion: reduce) { .splash-title { animation: none; opacity: 1; } }

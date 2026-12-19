@@ -1,6 +1,7 @@
 import { ActionButton } from "@/components/action-button";
 import { DataForm } from "@/components/data-form";
 import { Empty } from "@/components/ui";
+import { timePkt, workedText } from "@/lib/datetime";
 
 export type AttendanceRow = {
   id: string;
@@ -9,7 +10,16 @@ export type AttendanceRow = {
   leaveReason: string | null;
   leaveDecision: "PENDING" | "APPROVED" | "REJECTED" | null;
   correctionReason: string | null;
+  checkInAt: Date | null;
+  checkOutAt: Date | null;
 };
+
+/** "In 09:05 · Out 17:30 · 8h 25m", only for Present days that have a check-in. */
+export function timesText(r: Pick<AttendanceRow, "status" | "checkInAt" | "checkOutAt">): string | null {
+  if (r.status !== "PRESENT" || !r.checkInAt) return null;
+  const worked = workedText(r.checkInAt, r.checkOutAt);
+  return `In ${timePkt(r.checkInAt)} · Out ${r.checkOutAt ? timePkt(r.checkOutAt) : "not yet"}${worked ? ` · ${worked}` : ""}`;
+}
 
 /** Plain-words status for one day, used by the employee portal and the admin tables. */
 export function statusText(r: Pick<AttendanceRow, "status" | "leaveDecision">): string {
@@ -37,6 +47,11 @@ export function PortalAttendance({ today, rows }: { today: string; rows: Attenda
         Today: {current ? <StatusPill row={current} /> : <span className="text-muted">not marked yet</span>}
         {current?.leaveReason && current.status === "LEAVE" && <span className="ml-2 text-xs text-muted">Reason: {current.leaveReason}</span>}
       </p>
+      {current && timesText(current) && <p className="mb-3 text-sm text-muted" data-testid="attendance-times">{timesText(current)}</p>}
+
+      {current?.status === "PRESENT" && current.checkInAt && !current.checkOutAt && (
+        <div className="mb-4"><ActionButton endpoint="/api/attendance/checkout" body={{}}>Check out</ActionButton></div>
+      )}
 
       {locked ? (
         <p className="rounded-lg bg-bg-warm px-3 py-2 text-xs text-muted">An administrator has already decided today, so it can no longer be changed here.</p>
@@ -46,6 +61,7 @@ export function PortalAttendance({ today, rows }: { today: string; rows: Attenda
             <ActionButton variant="primary" endpoint="/api/attendance" body={{ status: "PRESENT" }}>Present</ActionButton>
             <ActionButton endpoint="/api/attendance" body={{ status: "ABSENT" }}>Absent</ActionButton>
           </div>
+          <p className="-mt-2 text-xs text-muted">Pressing Present also saves your check-in time.</p>
           <div className="rounded-xl border border-line p-3">
             <p className="mb-2 text-xs font-medium">Leave — your administrator will approve or reject it</p>
             <DataForm endpoint="/api/attendance" extra={{ status: "LEAVE" }} submit="Request leave" fields={[{ name: "reason", label: "Why do you need leave?", type: "textarea", required: true, hint: "5 to 500 characters" }]} />
@@ -58,7 +74,7 @@ export function PortalAttendance({ today, rows }: { today: string; rows: Attenda
         <ul className="max-h-72 divide-y divide-line overflow-y-auto text-sm">
           {rows.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span>{r.day.toISOString().slice(0, 10)}{r.leaveReason ? <span className="ml-2 text-xs text-muted">{r.leaveReason}</span> : null}{r.correctionReason ? <span className="ml-2 text-xs text-muted">(corrected: {r.correctionReason})</span> : null}</span>
+              <span>{r.day.toISOString().slice(0, 10)}{timesText(r) ? <span className="ml-2 text-xs text-muted">{timesText(r)}</span> : null}{r.leaveReason ? <span className="ml-2 text-xs text-muted">{r.leaveReason}</span> : null}{r.correctionReason ? <span className="ml-2 text-xs text-muted">(corrected: {r.correctionReason})</span> : null}</span>
               <StatusPill row={r} />
             </li>
           ))}

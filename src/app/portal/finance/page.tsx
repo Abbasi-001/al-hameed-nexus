@@ -6,6 +6,7 @@ import { financeProjectChoices, myEntries } from "@/server/employee-finance";
 import { EXPENSE_TYPES, INCOME_TYPES } from "@/server/finance";
 import { EntryForm } from "@/components/entry-form";
 import { Empty } from "@/components/ui";
+import { ReportFooter } from "@/components/report-footer";
 import { formatMoney, toMinor } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,7 @@ export default async function EmployeeFinance() {
           </ul>
         )}
       </section>
+      <ReportFooter />
     </main>
   );
 }
