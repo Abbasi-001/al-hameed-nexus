@@ -4,7 +4,7 @@
  */
 export interface CashflowPoint { month: string; income: number; expense: number }
 
-const W = 640;
+const W = 960; // wide on purpose: the picture scales evenly, so text is never stretched
 const H = 256;
 const PAD = { l: 56, r: 8, t: 12, b: 28 };
 
@@ -14,21 +14,22 @@ function niceMax(v: number): number {
   const n = v / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 }
-const short = (v: number) => (v >= 1_000_000 ? `${Math.round(v / 100_000) / 10}M` : v >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v)));
+const short = (v: number) => (v >= 1_000_000 ? `${Math.round(v / 100_000) / 10}M` : v >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v * 100) / 100));
 const pkr = new Intl.NumberFormat("en-PK", { maximumFractionDigits: 0 });
 
 export function CashflowChart({ data }: { data: CashflowPoint[] }) {
-  const max = niceMax(Math.max(0, ...data.flatMap((d) => [d.income, d.expense])));
+  const top = Math.max(0, ...data.flatMap((d) => [d.income, d.expense]));
+  const max = niceMax(top);
   const plotW = W - PAD.l - PAD.r;
   const plotH = H - PAD.t - PAD.b;
   const slot = plotW / Math.max(1, data.length);
   const bar = Math.max(4, Math.min(28, slot / 3));
   const y = (v: number) => PAD.t + plotH - (Math.max(0, v) / max) * plotH;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  const ticks = top <= 0 ? [0] : [0, 0.25, 0.5, 0.75, 1].map((f) => f * max); // nothing posted yet: one baseline, no made-up scale
   const summary = `Revenue and expenses by month: ${data.map((d) => `${d.month} revenue ${pkr.format(d.income)}, expenses ${pkr.format(d.expense)}`).join("; ")}`;
   return (
     <figure className="w-full" data-testid="cashflow-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-64 w-full" role="img" aria-label={summary} preserveAspectRatio="none">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={summary}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
