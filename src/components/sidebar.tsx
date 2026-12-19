@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/avatar";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -53,7 +54,7 @@ function NavLinks({ path, onNavigate }: { path: string; onNavigate?: () => void 
   );
 }
 
-export function Sidebar({ name, hasLogo, avatar }: { name: string; hasLogo: boolean; avatar: string | null }) {
+export function Sidebar({ name, hasLogo, avatar, verified = false }: { name: string; hasLogo: boolean; avatar: string | null; verified?: boolean }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -83,7 +84,7 @@ export function Sidebar({ name, hasLogo, avatar }: { name: string; hasLogo: bool
             <nav aria-label="Main" className="flex flex-col gap-1"><NavLinks path={path} onNavigate={() => setOpen(false)} /></nav>
             <div className="mt-3 border-t border-line pt-3">
               <ThemeSwitcher className="px-2 pb-2" />
-              <Link href="/account/security" className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-bg-warm" title="Account and profile picture"><Avatar name={name} version={avatar} size={32} /><span className="truncate text-sm font-medium">{name}</span></Link>
+              <Link href="/account/security" className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-bg-warm" title="Account and profile picture"><Avatar name={name} version={avatar} size={32} /><span className="truncate text-sm font-medium">{name}</span>{verified && <VerifiedBadge size={15} />}</Link>
               <button onClick={signOut} className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2.5 text-sm text-muted hover:bg-bg-warm hover:text-ink"><LogOut size={16} /> Sign out</button>
             </div>
           </div>
@@ -97,7 +98,7 @@ export function Sidebar({ name, hasLogo, avatar }: { name: string; hasLogo: bool
         <nav aria-label="Main" className="mt-2 flex flex-1 flex-col gap-1 overflow-y-auto"><NavLinks path={path} /></nav>
         <div className="border-t border-line pt-3">
           <ThemeSwitcher className="px-2 pb-2" />
-          <Link href="/account/security" className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-bg-warm" title="Account and profile picture"><Avatar name={name} version={avatar} size={32} /><span className="truncate text-sm font-medium">{name}</span></Link>
+          <Link href="/account/security" className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-bg-warm" title="Account and profile picture"><Avatar name={name} version={avatar} size={32} /><span className="truncate text-sm font-medium">{name}</span>{verified && <VerifiedBadge size={15} />}</Link>
           <button onClick={signOut} className="mt-1 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-sm text-muted hover:bg-bg-warm hover:text-ink">
             <LogOut size={16} /> Sign out
           </button>

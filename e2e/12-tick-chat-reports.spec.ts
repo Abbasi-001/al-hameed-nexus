@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { STAFF, STATE_FILE, STATE_FILE_STAFF, TINY_PNG } from "./constants";
+import { ADMIN, ADMIN2, STAFF, STATE_FILE, STATE_FILE_STAFF, TINY_PNG } from "./constants";
 
 test.describe.configure({ mode: "serial" });
 
@@ -211,4 +211,18 @@ test("the splash ends by itself and Escape also closes it", async ({ browser }) 
   await expect(p2.getByTestId("startup-splash")).toBeVisible();
   await expect(p2.getByTestId("startup-splash")).toHaveCount(0, { timeout: 9000 });
   await ctx.close();
+});
+
+test("every administrator's name carries the blue tick (sidebar, profile page, users list)", async ({ browser }) => {
+  const a = await browser.newContext({ storageState: STATE_FILE });
+  const ap = await a.newPage();
+  await ap.goto("/dashboard");
+  await expect(ap.locator("aside, nav").getByRole("img", { name: "Verified" }).first()).toBeVisible();
+  await ap.goto("/account/security");
+  await expect(ap.getByTestId("profile-name").getByRole("img", { name: "Verified" })).toBeVisible();
+  await ap.goto("/dashboard/users");
+  const rowOf = (username: string) => ap.getByRole("row").filter({ has: ap.getByRole("cell", { name: username, exact: true }) });
+  await expect(rowOf(ADMIN.username).getByRole("img", { name: "Verified" })).toHaveCount(1);
+  await expect(rowOf(ADMIN2.username).getByRole("img", { name: "Verified" })).toHaveCount(1); // the second administrator too
+  await a.close(); // (an ordinary employee without a purchase has no tick: covered by the unit test)
 });

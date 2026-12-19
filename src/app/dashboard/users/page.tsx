@@ -3,6 +3,8 @@ import { stampPkt } from "@/lib/datetime";
 import { requireUser } from "@/server/http";
 import { InviteForm } from "@/components/invite-form";
 import { ResetPasswordButton } from "@/components/reset-password-button";
+import { VerifiedBadge } from "@/components/verified-badge";
+import { hasBlueTick } from "@/lib/verified";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +12,7 @@ export default async function UsersPage() {
   const me = await requireUser("users.manage");
   const users = await db.user.findMany({
     orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, username: true, email: true, role: true, status: true, lastLoginAt: true },
+    select: { id: true, name: true, username: true, email: true, role: true, status: true, lastLoginAt: true, verifiedAt: true },
   });
   return (
     <div className="fade-in mx-auto max-w-4xl space-y-8">
@@ -26,7 +28,7 @@ export default async function UsersPage() {
           <tbody>
             {users.map((u) => (
               <tr key={u.id} className="border-b border-line last:border-0">
-                <td className="p-4 font-medium">{u.name}<div className="text-xs font-normal text-muted">{u.email}</div></td>
+                <td className="p-4 font-medium"><span className="inline-flex items-center gap-1.5">{u.name}{hasBlueTick(u) && <VerifiedBadge size={15} />}</span><div className="text-xs font-normal text-muted">{u.email}</div></td>
                 <td className="p-4">{u.username}</td>
                 <td className="p-4">{u.role.replace("_", " ")}</td>
                 <td className="p-4">{u.status}</td>

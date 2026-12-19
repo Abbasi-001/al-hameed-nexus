@@ -5,6 +5,7 @@ import { CHAT_MAX_FILE, adminThreads, deleteMessage, listMessages, parseThread, 
 import { listReports, myReports, submitReport, updateReport } from "@/server/feedback";
 import { updateMyProfile } from "@/server/profile";
 import { ForbiddenError } from "@/lib/rbac";
+import { hasBlueTick } from "@/lib/verified";
 
 type Emp = { id: string; role: "EMPLOYEE" };
 let admin: { id: string; role: "SUPER_ADMIN" };
@@ -154,5 +155,25 @@ describe("employee profile", () => {
     await expect(updateMyProfile(me, { name: "A" }, db)).rejects.toThrow();
     await expect(updateMyProfile(me, { name: "Ali Raza", phone: "call me <script>" }, db)).rejects.toThrow();
     await expect(updateMyProfile({ id: (await makeUser("CLIENT")).id, role: "CLIENT" }, { name: "Ali Raza" }, db)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("blue tick for administrators", () => {
+  it("every administrator has the tick; others only after an approved purchase", () => {
+    expect(hasBlueTick({ role: "SUPER_ADMIN" })).toBe(true);
+    expect(hasBlueTick({ role: "SUPER_ADMIN", verifiedAt: null })).toBe(true);
+    expect(hasBlueTick({ role: "EMPLOYEE" })).toBe(false);
+    expect(hasBlueTick({ role: "EMPLOYEE", verifiedAt: null })).toBe(false);
+    expect(hasBlueTick({ role: "EMPLOYEE", verifiedAt: new Date() })).toBe(true);
+    expect(hasBlueTick({ role: "CLIENT", verifiedAt: new Date() })).toBe(true);
+  });
+
+  it("an administrator's chat message carries the tick, an ordinary employee's does not", async () => {
+    const a = await emp();
+    const mine = await sendMessage(a, { body: "from employee" }, db);
+    const theirs = await sendMessage(admin, { body: "from admin" }, db);
+    const list = await listMessages(admin, db);
+    expect(list.find((m) => m.id === mine.id)?.author.verified).toBe(false);
+    expect(list.find((m) => m.id === theirs.id)?.author.verified).toBe(true);
   });
 });

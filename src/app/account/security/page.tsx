@@ -8,6 +8,8 @@ import { avatarVersion } from "@/components/avatar";
 import { VerificationCard } from "@/components/verification-card";
 import { myVerification } from "@/server/verification";
 import { DataForm } from "@/components/data-form";
+import { VerifiedBadge } from "@/components/verified-badge";
+import { hasBlueTick } from "@/lib/verified";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +17,13 @@ export default async function AccountSecurityPage() {
   const me = await currentUser();
   if (!me) redirect("/login");
   if (me.mustChangePassword) redirect("/account/password");
-  const u = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { username: true, email: true, emailVerifiedAt: true, twoFactorEnabled: true, avatarPath: true, employeeOf: { select: { phone: true } } } });
+  const u = await db.user.findUniqueOrThrow({ where: { id: me.id }, select: { username: true, email: true, emailVerifiedAt: true, twoFactorEnabled: true, avatarPath: true, verifiedAt: true, employeeOf: { select: { phone: true } } } });
   const verification = me.role === "SUPER_ADMIN" ? null : await myVerification(me);
   return (
     <div className="fade-in mx-auto max-w-xl space-y-6 p-6">
       <Link href={me.role === "SUPER_ADMIN" ? "/dashboard" : "/portal"} className="text-sm text-accent-ink">← Back</Link>
       <h1 className="text-2xl font-semibold tracking-tight">My profile &amp; security</h1>
+      <p className="-mt-3 flex items-center gap-1.5 text-sm text-muted" data-testid="profile-name">{me.name}{hasBlueTick({ role: me.role, verifiedAt: u.verifiedAt }) && <VerifiedBadge size={16} />}</p>
       <section className="card p-5" aria-labelledby="avatar-h"><h2 id="avatar-h" className="mb-3 text-sm font-semibold">Profile picture</h2><AvatarUpload name={me.name} version={avatarVersion(u.avatarPath)} /></section>
       <section className="card p-5" aria-labelledby="details-h">
         <h2 id="details-h" className="mb-3 text-sm font-semibold">My details</h2>

@@ -3,6 +3,7 @@ import type { PrismaClient, Role } from "@/generated/prisma/client";
 import { db as defaultDb } from "@/lib/db";
 import { assertCan, can, ForbiddenError } from "@/lib/rbac";
 import { audit } from "@/lib/audit";
+import { hasBlueTick } from "@/lib/verified";
 import { detectFile, removeStored, saveDocument } from "@/lib/storage";
 import { notifyAdmins, notifyUser } from "@/server/notifications";
 import { WorkError } from "@/server/tasks";
@@ -82,7 +83,7 @@ function toView(r: Row): ChatMessageView {
     createdAt: r.createdAt.toISOString(),
     deleted: Boolean(r.deletedAt),
     body: r.deletedAt ? "" : r.body,
-    author: { id: r.author.id, name: r.author.name, role: r.author.role, verified: Boolean(r.author.verifiedAt) },
+    author: { id: r.author.id, name: r.author.name, role: r.author.role, verified: hasBlueTick(r.author) },
     file: !r.deletedAt && r.fileName && r.fileMime && r.fileSize != null ? { name: r.fileName, mime: r.fileMime, size: r.fileSize, isImage: r.fileMime.startsWith("image/") } : null,
   };
 }
